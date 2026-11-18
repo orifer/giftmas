@@ -50,3 +50,23 @@
   .mrow { grid-template-columns: 1fr; justify-items: center; }
   .mrow .fields { width: 100%; }
 }
+
+.admin .link-row { display: flex; gap: 8px; }
+.admin .link-row .input { flex: 1; min-width: 0; }
+
+/* printable password gift tags */
+.print-sheet { display: none; }
+@media print {
+  @page { margin: 12mm; }
+  body { background: #fff !important; }
+  body > *:not(.print-sheet) { display: none !important; }
+  .print-sheet { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; color: #1b2340; font-family: var(--font-body); }
+  .ptag {
+    position: relative; border: 2px dashed #c0392b; border-radius: 10mm 10mm 5mm 5mm; padding: 12mm 8mm 8mm; text-align: center; break-inside: avoid;
+  }
+  .ptag-hole { position: absolute; top: 4mm; left: 50%; width: 5mm; height: 5mm; margin-left: -2.5mm; border: 1.5px solid #d99a1e; border-radius: 50%; }
+  .ptag-for { font-family: var(--font-hand); font-size: 22pt; }
+  .ptag-pw { font-size: 18pt; font-weight: 900; letter-spacing: 1px; margin: 4mm 0; padding: 3mm; background: #fff3d1; border-radius: 3mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .ptag-how { font-size: 10pt; color: #4a5070; }
+  .ptag-from { font-family: var(--font-hand); font-size: 14pt; margin-top: 3mm; color: #a81d35; }
+}

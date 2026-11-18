@@ -64,13 +64,28 @@ test('privacy and claiming rules', async () => {
   assert.equal(others.length, 2);
   assert.equal(others.find(g => g.id === wish.id).claimedBy.name, 'Mamá');
 
+  // co-gifting: Papá chips in on Mamá's claim; Ana still sees nothing
+  assert.equal((await P(`/api/gifts/${wish.id}/helpers`, { method: 'POST' })).data.helpingMe, true);
+  assert.equal((await M(`/api/gifts/${wish.id}/helpers`, { method: 'POST' })).status, 409, 'claimer cannot also help');
+  assert.ok(!JSON.stringify((await A(`/api/members/${ana.member.id}/gifts`)).data).includes('helpers'), 'recipient sees no helpers');
+  assert.equal((await P('/api/my-claims')).data.length, 1, 'helped gift is in my shopping list');
+  // claimer drops out: the helper takes over instead of the gift becoming free
+  assert.equal((await M(`/api/gifts/${wish.id}/claim`, { method: 'DELETE' })).data.claimedBy.name, 'Papá');
+  await M(`/api/gifts/${wish.id}/claim`, { method: 'POST' }).then(r => assert.equal(r.status, 409));
+
   // recipient removes a claimed wish: hidden for her, kept (withdrawn) for the buyer
   await A(`/api/gifts/${wish.id}`, { method: 'DELETE' });
   assert.equal((await A(`/api/members/${ana.member.id}/gifts`)).data.gifts.length, 0);
-  assert.ok((await M(`/api/members/${ana.member.id}/gifts`)).data.gifts.find(g => g.id === wish.id).withdrawn);
+  assert.ok((await P(`/api/members/${ana.member.id}/gifts`)).data.gifts.find(g => g.id === wish.id).withdrawn);
 
   await admin(`/api/admin/members/${ana.member.id}/password`, { method: 'POST' });
   assert.equal((await A('/api/family')).status, 401, 'password reset logs out');
   assert.equal((await fetch(B + '/uploads/gifts/x.jpg')).status, 401, 'gift photos need login');
   assert.equal((await P('/api/preview', { method: 'POST', body: { url: 'http://192.168.1.1/' } })).status, 400, 'link preview blocks LAN');
+
+  const evil = await fetch(B + '/api/logout', { method: 'POST', headers: { origin: 'https://evil.example' } });
+  assert.equal(evil.status, 403, 'cross-site POST is rejected');
+  assert.equal((await fetch(B + '/healthz')).status, 200);
+  const page = await (await fetch(B + '/')).text();
+  assert.ok(page.includes(`content="${B}/icons/og-image.jpg"`), 'link preview uses absolute URL');
 });

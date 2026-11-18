@@ -8,8 +8,15 @@ The interface is in Spanish and built for phones first.
 - **Reserva un regalo.** Open a present (it unwraps), tap **¡Yo lo regalo!** and track it: reservado → comprado → envuelto.
 - **Mi carta.** Your own wishlist. You add wishes, but you never see who claimed them, or whether anyone did.
 - **Ideas secretas.** Anyone can add a gift idea for someone else. The recipient never sees it.
-- **Mis compras.** Your personal shopping list with an approximate total.
+- **¡Me apunto a medias!** Chip in on a gift someone else already claimed. Everyone sees who is in and what each share costs. If the organiser drops out, the next helper takes over.
+- **Mis compras.** Your personal shopping list with your approximate share.
+- **¡Nuevo!** badges on ideas added since your last visit, and a "✨ novedades" chip on that person's ornament.
+- Gifts without a photo get an emoji guessed from their name (libro 📚, bufanda 🧣, zapatillas 👟…).
+- 🛷 Santa's sleigh crosses the sky now and then. Tap the moon to call it.
 - **Taller de Santa (`/admin`).** A separate admin login to add family members, upload their photos, generate passwords and set the date. It shows no gift details, so the admin can also be a family member.
+  - **🖨️ Imprimir etiquetas regalo** prints each new password on a cut-out gift tag to hand over in person.
+  - **Enlace para la familia** copies the link or sends it by WhatsApp. Shared links show a festive preview card.
+- **Add to home screen.** On phones it installs like an app, with its own icon.
 
 ## Privacy rules (enforced on the server)
 
@@ -23,7 +30,8 @@ Other details:
 - A gift can only be claimed by one person; the server rejects a second claim.
 - If a recipient removes a wish that someone already claimed, it disappears for the recipient but stays for the buyer, marked "Quitado".
 - Gift photos require a logged-in session. Avatars are public so the login screen can show them.
-- Passwords are hashed with scrypt. Logins are rate-limited. Resetting a password logs that person out everywhere.
+- Passwords are hashed with scrypt. Logins are rate-limited per person and per connection. Resetting a password logs that person out everywhere.
+- Requests from other websites are rejected (Origin check on top of `SameSite` cookies).
 
 ## Run it on Unraid (Docker + Cloudflare Tunnel)
 
@@ -61,11 +69,13 @@ docker run -d --name giftmas --restart unless-stopped --user 99:100 -p 3000:3000
 cd /mnt/user/appdata/giftmas-src && git pull && docker compose up -d --build
 ```
 
+**Health check:** `GET /healthz` (used by the Docker `HEALTHCHECK`). The container shuts down cleanly on `docker stop`.
+
 **Backup:** everything lives in `/mnt/user/appdata/giftmas` (SQLite database `giftmas.db` and the `uploads/` folder).
 
 ## Local development
 
-Requires Node.js 22.13 or newer (it uses the built-in `node:sqlite`, so there are no native dependencies).
+Requires Node.js 22.13 or newer (it uses the built-in `node:sqlite`, so there are no native dependencies). Run `npm test` for the API and privacy checks.
 
 ```bash
 npm install

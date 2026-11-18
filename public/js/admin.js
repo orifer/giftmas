@@ -109,7 +109,18 @@ async function renderPanel() {
       <h2>Contraseñas para repartir</h2>
       <p class="help">Las que has generado ahora. Cuando cierres esta página ya no se podrán ver (solo regenerar).</p>
       <div class="sheet"></div>
-      <button class="btn gold small" data-a="copyall" style="margin-top:10px">📋 Copiar todas</button>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap">
+        <button class="btn gold small" data-a="copyall">📋 Copiar todas</button>
+        <button class="btn green small" data-a="print">🖨️ Imprimir etiquetas regalo</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Enlace para la familia</h2>
+      <p class="help">Compártelo en el grupo familiar. Cada uno entra con su adorno y su contraseña.</p>
+      <div class="link-row"><input class="input" readonly value="${esc(location.origin)}" aria-label="Enlace"><button class="btn gold small" data-a="copylink" type="button">📋 Copiar</button></div>
+      <a class="btn green small" style="margin-top:10px;text-decoration:none" target="_blank" rel="noopener"
+         href="https://wa.me/?text=${encodeURIComponent(`🎁 ¡Ya está abierto el taller de regalos de ${settings.familyName}! Entra aquí, toca tu adorno y usa tu contraseña: ${location.origin}`)}">💬 Enviar por WhatsApp</a>
     </div>
 
     <div class="panel">
@@ -132,6 +143,8 @@ async function renderPanel() {
 
   screen.querySelector('[data-a="logout"]').addEventListener('click', async () => { await api('/api/admin/logout', { method: 'POST' }); renderLogin(); });
   screen.querySelector('[data-a="copyall"]').addEventListener('click', e => copy(issued.map(x => `${x.name}: ${x.password}`).join('\n'), e.currentTarget));
+  screen.querySelector('[data-a="copylink"]').addEventListener('click', e => copy(location.origin, e.currentTarget));
+  screen.querySelector('[data-a="print"]').addEventListener('click', () => printTags(settings));
 
   screen.querySelector('[data-new]').addEventListener('submit', async e => {
     e.preventDefault();
@@ -157,6 +170,21 @@ async function renderPanel() {
   });
 
   $app.replaceChildren(screen);
+}
+
+// Gift-tag shaped cards with each person's password, to cut out and hand over in person.
+function printTags(settings) {
+  document.querySelector('.print-sheet')?.remove();
+  const sheet = html(`<div class="print-sheet">${issued.map(x => `
+    <div class="ptag">
+      <div class="ptag-hole"></div>
+      <div class="ptag-for">Para ${esc(x.name)} 🎄</div>
+      <div class="ptag-pw">${esc(x.password)}</div>
+      <div class="ptag-how">Entra en <b>${esc(location.host)}</b>, toca tu adorno y escribe esta contraseña.<br>¡No se la enseñes a nadie! 🤫</div>
+      <div class="ptag-from">— ${esc(settings.familyName)}</div>
+    </div>`).join('')}</div>`);
+  document.body.append(sheet);
+  window.print();
 }
 
 function renderSheet(screen) {
