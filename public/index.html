@@ -6,7 +6,21 @@
   <meta name="theme-color" content="#0b1533">
   <meta name="robots" content="noindex, nofollow">
   <title>Giftmas</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎁</text></svg>">
+  <meta name="description" content="El taller de regalos de __FAMILY__: apunta deseos, reserva regalos y guarda el secreto.">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Giftmas">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="🎁 Giftmas · Regalos de __FAMILY__">
+  <meta property="og:description" content="¿Quién regala qué? Entra, elige a alguien y reserva su regalo. ¡Sin spoilers!">
+  <meta property="og:url" content="__ORIGIN__/">
+  <meta property="og:image" content="__ORIGIN__/icons/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@400;600;800;900&family=Caveat:wght@600;700&display=swap">
@@ -16,13 +30,14 @@
   <!-- The night sky: aurora, stars and snow -->
   <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
   <canvas id="sky" aria-hidden="true"></canvas>
-  <div class="moon" aria-hidden="true"></div>
+  <div class="moon" aria-hidden="true" title="¿Qué pasa si tocas la luna?"></div>
+  <div id="sleigh-layer" aria-hidden="true"></div>
 
   <!-- Snowy hills with a sleepy village -->
   <svg class="village" viewBox="0 0 1440 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
     <defs>
-      <linearGradient id="snowA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9f1ff"/><stop offset="1" stop-color="#b9cbef"/></linearGradient>
-      <linearGradient id="snowB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f9ff"/><stop offset="1" stop-color="#cfdcf6"/></linearGradient>
+      <linearGradient id="snowA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9fb3dc"/><stop offset="1" stop-color="#6f84b5"/></linearGradient>
+      <linearGradient id="snowB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c3d1ee"/><stop offset="1" stop-color="#8496c4"/></linearGradient>
     </defs>
     <path d="M0 150 Q 180 90 360 140 T 720 120 T 1080 135 T 1440 110 V260 H0Z" fill="url(#snowA)" opacity=".55"/>
     <g fill="#16284f" opacity=".75">

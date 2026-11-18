@@ -27,8 +27,23 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   next();
 });
+// Reject state-changing requests coming from other websites (defence in depth on top of SameSite cookies).
+app.use((req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  let host;
+  try { host = new URL(origin).host; } catch { return res.status(403).json({ error: 'Origen no permitido.' }); }
+  const allowed = [req.headers['x-forwarded-host'], req.headers.host].filter(Boolean).flatMap(h => h.split(',').map(x => x.trim()));
+  if (!allowed.includes(host)) return res.status(403).json({ error: 'Origen no permitido.' });
+  next();
+});
 app.use(express.json({ limit: '200kb' }));
 app.use(auth.sessionMiddleware);
+
+app.get('/healthz', (_req, res) => {
+  try { db.prepare('SELECT 1').get(); res.json({ ok: true }); } catch { res.status(503).json({ ok: false }); }
+});
 
 // ---------- helpers ----------
 const STATUSES = ['reservado', 'comprado', 'envuelto'];
@@ -86,6 +101,9 @@ const nameCache = () => {
 };
 
 // The single place that decides what a viewer may see about a gift.
+const helpersStmt = db.prepare('SELECT member_id FROM gift_helpers WHERE gift_id = ? ORDER BY joined_at, member_id');
+function helpersOf(giftId) { return helpersStmt.all(giftId).map(r => r.member_id); }
+
 function giftView(g, viewer, nameOf) {
   const forMe = g.recipient_id === viewer.id;
   const base = {
@@ -111,6 +129,8 @@ function giftView(g, viewer, nameOf) {
     status: g.status,
     claimedBy: g.claimed_by ? { id: g.claimed_by, name: nameOf(g.claimed_by) } : null,
     claimedByMe: g.claimed_by === viewer.id,
+    helpers: g.claimed_by ? helpersOf(g.id).map(id => ({ id, name: nameOf(id) })) : [],
+    helpingMe: g.claimed_by ? helpersOf(g.id).includes(viewer.id) : false,
   };
 }
 
@@ -155,10 +175,12 @@ app.post('/api/login', (req, res) => {
   const memberId = Number(req.body?.memberId);
   const password = String(req.body?.password || '').trim().toLowerCase();
   const key = `m:${auth.clientIp(req)}:${memberId}`;
-  if (auth.tooManyAttempts(key)) return bad(res, 'Demasiados intentos. Espera unos minutos y vuelve a probar.', 429);
+  const ipKey = `ip:${auth.clientIp(req)}`; // stops guessing across every family member from one connection
+  if (auth.tooManyAttempts(key) || auth.tooManyAttempts(ipKey, 25)) return bad(res, 'Demasiados intentos. Espera unos minutos y vuelve a probar.', 429);
   const m = db.prepare('SELECT * FROM members WHERE id = ?').get(memberId);
   if (!m || !auth.verifyPassword(password, m.password_hash)) {
     auth.recordFailure(key);
+    auth.recordFailure(ipKey);
     return bad(res, 'Esa no es la contraseña. ¡Inténtalo otra vez!', 401);
   }
   auth.clearFailures(key);
@@ -183,15 +205,16 @@ member.get('/family', (req, res) => {
     SELECT recipient_id,
            SUM(CASE WHEN withdrawn = 0 THEN 1 ELSE 0 END) AS total,
            SUM(CASE WHEN withdrawn = 0 AND claimed_by IS NULL THEN 1 ELSE 0 END) AS free,
-           SUM(CASE WHEN claimed_by = ? THEN 1 ELSE 0 END) AS byMe
-    FROM gifts GROUP BY recipient_id`).all(req.member.id);
+           SUM(CASE WHEN claimed_by = ? OR id IN (SELECT gift_id FROM gift_helpers WHERE member_id = ?) THEN 1 ELSE 0 END) AS byMe,
+           MAX(CASE WHEN withdrawn = 0 AND created_by IS NOT ? THEN created_at END) AS newest
+    FROM gifts GROUP BY recipient_id`).all(req.member.id, req.member.id, req.member.id);
   const byId = new Map(counts.map(c => [c.recipient_id, c]));
   const myWishes = db.prepare('SELECT COUNT(*) AS n FROM gifts WHERE recipient_id = ? AND secret = 0 AND withdrawn = 0').get(req.member.id).n;
   res.json({
     me: { ...memberPublic(req.member), wishes: myWishes },
     others: rows.filter(r => r.id !== req.member.id).map(r => {
       const c = byId.get(r.id) || {};
-      return { ...memberPublic(r), total: c.total || 0, free: c.free || 0, byMe: c.byMe || 0 };
+      return { ...memberPublic(r), total: c.total || 0, free: c.free || 0, byMe: c.byMe || 0, newest: c.newest || null };
     }),
   });
 });
@@ -208,7 +231,9 @@ member.get('/members/:id/gifts', (req, res) => {
 });
 
 member.get('/my-claims', (req, res) => {
-  const rows = db.prepare('SELECT * FROM gifts WHERE claimed_by = ? ORDER BY recipient_id, id').all(req.member.id);
+  const rows = db.prepare(`SELECT * FROM gifts WHERE claimed_by = ?
+    OR (claimed_by IS NOT NULL AND id IN (SELECT gift_id FROM gift_helpers WHERE member_id = ?)) ORDER BY recipient_id, id`)
+    .all(req.member.id, req.member.id);
   const nameOf = nameCache();
   res.json(rows.map(g => ({ ...giftView(g, req.member, nameOf), recipientName: nameOf(g.recipient_id) })));
 });
@@ -325,7 +350,31 @@ member.delete('/gifts/:id/claim', (req, res) => {
     removeFile(GIFT_DIR, g.image);
     return res.json({ ok: true, deleted: true });
   }
-  db.prepare("UPDATE gifts SET claimed_by = NULL, status = 'libre', updated_at = datetime('now') WHERE id = ?").run(g.id);
+  // If someone was chipping in, the first helper takes over the gift instead of it becoming free.
+  const [next] = helpersOf(g.id);
+  if (next) {
+    db.prepare("UPDATE gifts SET claimed_by = ?, updated_at = datetime('now') WHERE id = ?").run(next, g.id);
+    db.prepare('DELETE FROM gift_helpers WHERE gift_id = ? AND member_id = ?').run(g.id, next);
+  } else {
+    db.prepare("UPDATE gifts SET claimed_by = NULL, status = 'libre', updated_at = datetime('now') WHERE id = ?").run(g.id);
+  }
+  res.json(giftView(loadGift(g.id), req.member, nameCache()));
+});
+
+// "¡Me apunto a medias!": join someone else's claimed gift.
+member.post('/gifts/:id/helpers', (req, res) => {
+  const g = loadGift(req.params.id);
+  if (!visibleTo(g, req.member) || g.recipient_id === req.member.id) return bad(res, 'Ese regalo ya no existe.', 404);
+  if (!g.claimed_by) return bad(res, 'Nadie lo ha reservado todavía. ¡Resérvalo tú!', 409);
+  if (g.claimed_by === req.member.id) return bad(res, 'Ya lo regalas tú.', 409);
+  db.prepare('INSERT OR IGNORE INTO gift_helpers (gift_id, member_id) VALUES (?, ?)').run(g.id, req.member.id);
+  res.json(giftView(loadGift(g.id), req.member, nameCache()));
+});
+
+member.delete('/gifts/:id/helpers', (req, res) => {
+  const g = loadGift(req.params.id);
+  if (!visibleTo(g, req.member)) return bad(res, 'Ese regalo ya no existe.', 404);
+  db.prepare('DELETE FROM gift_helpers WHERE gift_id = ? AND member_id = ?').run(g.id, req.member.id);
   res.json(giftView(loadGift(g.id), req.member, nameCache()));
 });
 
@@ -459,9 +508,28 @@ app.use('/api', (_req, res) => bad(res, 'No encontrado.', 404));
 
 // ---------- static front end ----------
 const PUBLIC = path.join(__dirname, '..', 'public');
-app.use(express.static(PUBLIC, { maxAge: '1h' }));
-app.get('/admin', (_req, res) => res.sendFile(path.join(PUBLIC, 'admin', 'index.html')));
-app.get('*', (_req, res) => res.sendFile(path.join(PUBLIC, 'index.html')));
+// Revalidate code on every load (cheap ETag check) so family members never run stale JS after an update.
+app.use(express.static(PUBLIC, {
+  index: false,
+  setHeaders(res, file) {
+    if (/\.(html|js|css|webmanifest)$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
+    else res.setHeader('Cache-Control', 'public, max-age=604800');
+  },
+}));
+
+// index.html with absolute URLs filled in, so WhatsApp/Telegram link previews show the card image.
+const INDEX_HTML = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+function sendIndex(req, res) {
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`).split(',')[0].trim();
+  const origin = `${proto}://${host}`.replace(/[^a-zA-Z0-9:/.\-\[\]]/g, '');
+  const { familyName } = eventInfo();
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('html').send(INDEX_HTML.replaceAll('__ORIGIN__', origin)
+    .replaceAll('__FAMILY__', familyName.replace(/[<>&"]/g, '')));
+}
+app.get('/admin', (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(PUBLIC, 'admin', 'index.html')); });
+app.get('*', sendIndex);
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
@@ -470,4 +538,13 @@ app.use((err, _req, res, _next) => {
   bad(res, 'Algo ha fallado en el servidor.', 500);
 });
 
-app.listen(PORT, () => console.log(`🎄 Giftmas listening on http://localhost:${PORT}`));
+const server = app.listen(PORT, () => console.log(`🎄 Giftmas listening on http://localhost:${PORT}`));
+
+// `docker stop` sends SIGTERM: finish in-flight requests and close the database cleanly.
+function shutdown(signal) {
+  console.log(`${signal} received, closing…`);
+  server.close(() => { try { db.close(); } catch { /* already closed */ } process.exit(0); });
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

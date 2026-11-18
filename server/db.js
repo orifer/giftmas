@@ -44,6 +44,14 @@ CREATE TABLE IF NOT EXISTS gifts (
 );
 CREATE INDEX IF NOT EXISTS gifts_recipient ON gifts(recipient_id);
 
+-- Family members chipping in on a gift someone else claimed ("a medias")
+CREATE TABLE IF NOT EXISTS gift_helpers (
+  gift_id   INTEGER NOT NULL REFERENCES gifts(id) ON DELETE CASCADE,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  joined_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (gift_id, member_id)
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL

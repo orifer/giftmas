@@ -25,7 +25,9 @@ async function api(path, { method = 'GET', body, raw } = {}) {
   const opts = { method, headers: {} };
   if (raw) { opts.body = raw; opts.headers['content-type'] = raw.type || 'application/octet-stream'; }
   else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['content-type'] = 'application/json'; }
-  const res = await fetch(path, opts);
+  let res;
+  try { res = await fetch(path, opts); }
+  catch { throw new Error('Sin conexión. Revisa internet y vuelve a intentarlo.'); }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && !path.startsWith('/api/login')) {
     state.me = null;
@@ -48,9 +50,36 @@ function toast(msg, isErr = false) {
 }
 
 // Each floating thing gets its own rhythm, so the sky never looks synchronized.
-function floatVars() {
-  return `--dur:${rand(5, 8).toFixed(2)}s;--delay:${(-rand(0, 6)).toFixed(2)}s;--amp:${rand(6, 16).toFixed(1)}px;--tilt:${rand(2, 5).toFixed(1)}deg;--drift:${rand(3, 9).toFixed(1)}px`;
+// Seeded by a key so a card keeps the same motion when the list refreshes (no jumps).
+function seeded(key) {
+  let h = 2166136261;
+  for (const ch of String(key)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
 }
+function floatVars(key = Math.random()) {
+  const r = seeded(key), between = (a, b) => a + r() * (b - a);
+  return `--dur:${between(5, 8).toFixed(2)}s;--delay:${(-between(0, 6)).toFixed(2)}s;--amp:${between(6, 16).toFixed(1)}px;--tilt:${between(2, 5).toFixed(1)}deg;--drift:${between(3, 9).toFixed(1)}px`;
+}
+
+// A guess at what the gift is, for presents without a photo.
+const GIFT_EMOJI = [
+  [/libro|novela|c[oó]mic|manga/i, '📚'], [/bufanda|guante|gorro/i, '🧣'], [/zapat|bota|deportiva/i, '👟'], [/taza|caf[eé]|t[eé]\b/i, '☕'],
+  [/viaje|escapada|vuelo|hotel/i, '✈️'], [/juego|consola|play|switch|xbox|lego|puzzle/i, '🎮'], [/perfume|colonia/i, '🌸'],
+  [/reloj/i, '⌚'], [/c[aá]mara|foto/i, '📷'], [/auricular|cascos|altavoz|m[uú]sica|vinilo|disco/i, '🎧'],
+  [/camis|jersey|sudadera|pantal|ropa|chaqueta|abrigo|vestido|pijama/i, '👕'], [/chocolate|bomb[oó]n|dulce|turr[oó]n/i, '🍫'],
+  [/vino|cava|cerveza|whisky|ginebra/i, '🍷'], [/planta|flor/i, '🪴'], [/bici/i, '🚲'], [/m[oó]vil|tel[eé]fono|tablet|port[aá]til|ordenador/i, '📱'],
+  [/pelota|bal[oó]n|f[uú]tbol|raqueta|deporte|gimnasio|yoga/i, '⚽'], [/cocina|sart[eé]n|olla|robot/i, '🍳'], [/joya|collar|anillo|pendiente|pulsera/i, '💍'],
+  [/entrada|concierto|teatro|cine/i, '🎟️'], [/peluche|mu[nñ]eco/i, '🧸'], [/maquillaje|crema|cosm[eé]tic/i, '💄'], [/manta|coj[ií]n|sof[aá]/i, '🛋️'],
+];
+const giftEmoji = title => GIFT_EMOJI.find(([re]) => re.test(title))?.[1] || '🎁';
+
+// "¡Nuevo!" badges: remember when this device last opened each person's list.
+const seenKey = id => `giftmas:seen:${state.me?.id}:${id}`;
+function lastSeen(id) { try { return Number(localStorage.getItem(seenKey(id))) || 0; } catch { return 0; } }
+function markSeen(id) { try { localStorage.setItem(seenKey(id), String(Date.now())); } catch { /* private mode */ } }
+const createdMs = g => Date.parse(String(g.createdAt).replace(' ', 'T') + 'Z') || 0;
+
+const BOW_SVG = `<svg class="bow" viewBox="0 0 64 36" aria-hidden="true"><path d="M32 22 C18 2 2 6 8 20 C11 28 24 26 32 22Z M32 22 C46 2 62 6 56 20 C53 28 40 26 32 22Z" fill="var(--ribbon)" stroke="rgba(0,0,0,.18)" stroke-width="1.5"/><path d="M29 22 L20 35 L26 34 L30 26Z M35 22 L44 35 L38 34 L34 26Z" fill="var(--ribbon)" stroke="rgba(0,0,0,.18)" stroke-width="1.2"/><circle cx="32" cy="22" r="6" fill="var(--ribbon)" stroke="rgba(0,0,0,.25)" stroke-width="1.5"/></svg>`;
 
 function avatarHtml(m) {
   return m.photo ? `<img src="${esc(m.photo)}" alt="" loading="lazy">` : `<span aria-hidden="true">${esc(m.emoji)}</span>`;
@@ -157,7 +186,7 @@ async function renderWho() {
   members.forEach((m, i) => {
     const slot = html(`
       <div class="slot pop-in" style="--in:${(i * 0.09).toFixed(2)}s">
-        <div class="floater" style="${floatVars()}"><div class="swing">
+        <div class="floater" style="${floatVars(`who${m.id}`)}"><div class="swing">
           <button class="ornament" style="--ring:${esc(m.color)}" aria-label="Soy ${esc(m.name)}">
             <span class="cap"></span>
             <span class="ball"><span class="avatar">${avatarHtml(m)}</span></span>
@@ -193,7 +222,7 @@ async function chooseMember(btn, m, screen) {
         <h2>¡Hola, ${esc(m.name)}!</h2>
         <p>Escribe tu contraseña secreta</p>
         <input type="text" name="username" value="${esc(m.name)}" autocomplete="username" hidden>
-        <input id="pw" name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" placeholder="reno-turron-42" required>
+        <span class="pw-wrap"><input id="pw" name="password" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" placeholder="reno-turron-42" required><button type="button" class="eye" aria-label="Mostrar contraseña">👀</button></span>
         <div class="error" aria-live="assertive"></div>
         <button class="btn" type="submit">Entrar 🔑</button>
       </form>
@@ -206,14 +235,27 @@ async function chooseMember(btn, m, screen) {
       <span class="ornament" style="--ring:${esc(m.color)};padding-top:34px;cursor:default"><span class="cap"></span>
       <span class="ball" style="width:${target.width}px"><span class="avatar">${avatarHtml(m)}</span></span></span></div></div>`);
   spot.append(real);
-  const sr = real.querySelector('.ball').getBoundingClientRect();
-  await clone.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' }).finished;
+  // glide the clone onto the real ornament, then swap them seamlessly
+  const realBall = real.querySelector('.ball');
+  realBall.style.visibility = 'hidden';
+  const sr = realBall.getBoundingClientRect();
+  const cr = clone.getBoundingClientRect();
+  await clone.animate([{ transform: 'translate(0,0)' }, { transform: `translate(${sr.left + sr.width / 2 - (cr.left + cr.width / 2)}px, ${sr.top + sr.height / 2 - (cr.top + cr.height / 2)}px)` }],
+    { duration: reduced ? 1 : 260, easing: 'ease-out', fill: 'forwards', composite: 'add' }).finished.catch(() => {});
+  realBall.style.visibility = '';
   clone.remove();
   burst(sr.left + sr.width / 2, sr.top + sr.height / 2, { kind: 'snow', count: 14 });
 
   const form = stage.querySelector('form');
   const pw = stage.querySelector('#pw');
   setTimeout(() => pw.focus(), 350);
+  stage.querySelector('.eye').addEventListener('click', e => {
+    const show = pw.type === 'password';
+    pw.type = show ? 'text' : 'password';
+    e.currentTarget.textContent = show ? '🙈' : '👀';
+    e.currentTarget.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
+    pw.focus();
+  });
   stage.querySelector('.link-btn').addEventListener('click', () => renderWho());
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -227,7 +269,7 @@ async function chooseMember(btn, m, screen) {
         { duration: reduced ? 1 : 1200, easing: 'cubic-bezier(.5,0,.3,1)', fill: 'forwards' });
       form.classList.add('blow-away');
       confettiRain(1.6);
-      const hello = html(`<div class="hello">¡Bienvenid@,<br>${esc(member.name)}!</div>`);
+      const hello = html(`<div class="hello">¡Hola,<br>${esc(member.name)}!<small>Te damos la bienvenida al taller ✨</small></div>`);
       document.body.append(hello);
       await sleep(1500);
       hello.remove();
@@ -250,7 +292,7 @@ function countdownHtml() {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const days = Math.round((target - today) / 864e5);
   if (days > 1) return `<div class="countdown"><span class="bell">🔔</span><span>Faltan <span class="num">${days}</span> días para ${esc(eventName)}</span></div>`;
-  if (days === 1) return `<div class="countdown"><span class="bell">🔔</span><span>¡Mañana es ${esc(eventName)}! Todo envuelto?</span></div>`;
+  if (days === 1) return `<div class="countdown"><span class="bell">🔔</span><span>¡Mañana es ${esc(eventName)}! ¿Todo envuelto?</span></div>`;
   if (days === 0) return `<div class="countdown"><span class="bell">🎉</span><span>¡Hoy es ${esc(eventName)}!</span></div>`;
   return `<div class="countdown"><span class="bell">✨</span><span>¡Felices fiestas!</span></div>`;
 }
@@ -302,8 +344,10 @@ async function renderHome(opts = {}) {
     chips: [
       o.total ? `<span class="chip">${o.total} ${o.total === 1 ? 'idea' : 'ideas'}</span>` : '<span class="chip none">sin ideas aún</span>',
       o.free ? `<span class="chip free">${o.free} ${o.free === 1 ? 'libre' : 'libres'}</span>` : '',
+      o.newest && createdMs({ createdAt: o.newest }) > lastSeen(o.id) && lastSeen(o.id) ? '<span class="chip new">✨ novedades</span>' : '',
       o.byMe ? `<span class="chip mine">tú regalas ${o.byMe}</span>` : '',
     ].join(''),
+    newest: o.newest,
   }));
   cards.push({
     key: 'yo', ring: '#1f8a5b', special: true, avatar: '<span aria-hidden="true">📜</span>', name: 'Mi carta',
@@ -315,7 +359,7 @@ async function renderHome(opts = {}) {
   cards.forEach((c, i) => {
     const slot = html(`
       <div class="slot ${opts?.entrance !== false ? 'pop-in' : ''}" style="--in:${(i * 0.08).toFixed(2)}s">
-        <div class="floater" style="${floatVars()}"><div class="swing">
+        <div class="floater" style="${floatVars(c.key)}"><div class="swing">
           <button class="ornament ${c.special ? 'special' : ''}" style="--ring:${esc(c.ring)}" aria-label="${esc(c.label)}">
             <span class="cap"></span>
             <span class="ball"><span class="avatar">${c.avatar}</span></span>
@@ -350,8 +394,9 @@ async function renderPerson(id, opts = {}) {
     if (!state.settings) state.settings = await api('/api/settings');
     data = await api(`/api/members/${id}/gifts`);
   } catch (e) { opts?.clone?.remove(); toast(e.message, true); return go(''); }
-  state.person = data;
+  state.person = { ...data, seenBefore: lastSeen(id) };
   state.lastGiftsJson = JSON.stringify(data.gifts);
+  markSeen(id);
   const r = data.recipient;
   const forMe = data.forMe;
 
@@ -394,25 +439,29 @@ async function renderPerson(id, opts = {}) {
   startPolling(screen, id);
 }
 
-function presentHtml(g, forMe) {
-  let cls = '', status = '';
-  if (!forMe) {
-    if (g.withdrawn) { cls = 's-withdrawn'; status = 'Quitado'; }
-    else if (g.claimedByMe) { cls = 's-mine'; status = `Tú · ${STATUS[g.status].label}`; }
-    else if (g.claimedBy) { cls = 's-taken'; status = `Lo regala ${g.claimedBy.name}`; }
-    else { status = 'Libre'; }
-  }
+function statusOf(g) {
+  if (g.withdrawn) return { cls: 's-withdrawn', text: 'Quitado de su carta', icon: '⚠️' };
+  if (g.claimedByMe) return { cls: 's-mine', text: g.helpers.length ? `Tú + ${g.helpers.length} · ${STATUS[g.status].label}` : `Tú · ${STATUS[g.status].label}`, icon: STATUS[g.status].icon };
+  if (g.helpingMe) return { cls: 's-mine', text: `A medias con ${g.claimedBy.name}`, icon: '🤝' };
+  if (g.claimedBy) return { cls: 's-taken', text: g.helpers.length ? `${g.claimedBy.name} + ${g.helpers.length}` : g.claimedBy.name, icon: '🔒' };
+  return { cls: 's-free', text: 'Libre', icon: '✨' };
+}
+
+function presentHtml(g, forMe, isNew) {
+  const st = forMe ? null : statusOf(g);
   const stars = '★'.repeat(g.priority) + '☆'.repeat(3 - g.priority);
   return `
-    <button class="present ${cls} ${g.secret ? 'secret' : ''}" style="${paperVars(g.id)}" aria-label="${esc(g.title)}">
-      <span class="bow"></span><span class="knot"></span>
+    <button class="present ${st?.cls || ''} ${g.secret ? 'secret' : ''}" style="${paperVars(g.id)}" aria-label="${esc(g.title)}${st ? `: ${esc(st.text)}` : ''}">
+      ${BOW_SVG}
       <span class="lid"></span>
-      ${status ? `<span class="status">${esc(status)}</span>` : ''}
+      ${isNew ? '<span class="new-badge">¡Nuevo!</span>' : ''}
       <span class="box">
-        <span class="photo" style="${g.image ? `background-image:${cssUrl(g.image)}` : ''}">${g.image ? '' : '🎁'}</span>
+        <span class="photo ${g.image ? '' : 'empty'}" style="${g.image ? `background-image:${cssUrl(g.image)}` : ''}">${g.image ? '' : `<span class="guess">${giftEmoji(g.title)}</span>`}
+          ${st ? `<span class="status"><span aria-hidden="true">${st.icon}</span> ${esc(st.text)}</span>` : ''}
+        </span>
         <span class="info">
           <span class="t">${esc(g.title)}</span>
-          <span class="meta"><span>${esc(euro(g.price))}</span><span class="stars" aria-label="Prioridad ${g.priority} de 3">${g.secret ? '' : stars}</span></span>
+          <span class="meta"><span class="price">${esc(euro(g.price))}</span>${g.secret ? '<span class="tag-secret">🤫 secreto</span>' : `<span class="stars" aria-label="Ganas: ${g.priority} de 3">${stars}</span>`}</span>
         </span>
       </span>
     </button>`;
@@ -424,12 +473,14 @@ function renderPresents(screen, { fly = false, highlightId = null } = {}) {
   field.replaceChildren();
   const origin = screen.querySelector('.ball-sm').getBoundingClientRect();
   const ox = origin.left + origin.width / 2, oy = origin.top + origin.height / 2;
+  const seen = state.person.seenBefore;
 
   const items = [...gifts.map(g => ({ g })), { add: true }];
   items.forEach((it, i) => {
-    const slot = html(`<div class="slot"><div class="floater" style="${floatVars()}"><div class="swing">${it.add
-      ? `<button class="present add" aria-label="Añadir idea"><span class="bow"></span><span class="knot"></span><span class="lid"></span><span class="box"><span class="plus">+</span><span class="lbl">${forMe ? 'Pedir un deseo' : `Añadir idea para ${esc(recipient.name)}`}</span></span></button>`
-      : presentHtml(it.g, forMe)}</div></div></div>`);
+    const isNew = !!(it.g && seen && !it.g.mine && createdMs(it.g) > seen);
+    const slot = html(`<div class="slot"><div class="floater" style="${floatVars(it.add ? 'add' : `g${it.g.id}`)}"><div class="swing">${it.add
+      ? `<button class="present add" aria-label="${forMe ? 'Pedir un deseo' : `Añadir idea para ${esc(recipient.name)}`}">${BOW_SVG}<span class="lid"></span><span class="box"><span class="plus">+</span><span class="lbl">${forMe ? 'Pedir un deseo' : `Añadir idea para ${esc(recipient.name)}`}</span></span></button>`
+      : presentHtml(it.g, forMe, isNew)}</div></div></div>`);
     slot.querySelector('button').addEventListener('click', e => {
       burstAt(e.currentTarget, { kind: 'sparkle', count: 20 });
       it.add ? openGiftForm() : openGift(it.g.id, e.currentTarget);
@@ -441,9 +492,15 @@ function renderPresents(screen, { fly = false, highlightId = null } = {}) {
     }
   });
   if (!gifts.length) {
-    field.prepend(html(`<p class="empty-note" style="flex-basis:100%">${forMe
-      ? 'Tu carta está en blanco. ¿Qué te gustaría encontrar bajo el árbol?'
-      : `Nadie ha propuesto nada para ${esc(recipient.name)} todavía. ¡Sé el primero!`}</p>`));
+    field.prepend(html(`<div class="empty-note">
+      <span class="empty-art" aria-hidden="true">${forMe ? '📜' : '🦌'}</span>
+      ${forMe
+        ? '<b>Tu carta está en blanco.</b> ¿Qué te gustaría encontrar bajo el árbol? Cuanto más concreto, mejor: talla, color, enlace…'
+        : `<b>Nadie ha propuesto nada para ${esc(recipient.name)} todavía.</b> ¡Sé el primero en tener una idea genial!`}</div>`));
+  } else if (!forMe) {
+    const free = gifts.filter(g => !g.claimedBy && !g.withdrawn).length;
+    const mine = gifts.filter(g => g.claimedByMe || g.helpingMe).length;
+    field.prepend(html(`<p class="tally">${free ? `<b>${free}</b> ${free === 1 ? 'regalo libre' : 'regalos libres'}` : '¡Todo reservado!'}${mine ? ` · tú te encargas de <b>${mine}</b>` : ''}</p>`));
   }
 }
 
@@ -473,7 +530,7 @@ function startPolling(screen, id) {
       const data = await api(`/api/members/${id}/gifts`);
       const json = JSON.stringify(data.gifts);
       if (json !== state.lastGiftsJson && screen.isConnected) {
-        state.person = data; state.lastGiftsJson = json;
+        state.person = { ...data, seenBefore: state.person?.seenBefore }; state.lastGiftsJson = json;
         renderPresents(screen);
       }
     } catch { /* ignore */ }
@@ -484,7 +541,7 @@ async function refreshPerson({ highlightId } = {}) {
   const screen = $app.querySelector('.person');
   if (!screen || !state.person) return;
   const data = await api(`/api/members/${state.person.recipient.id}/gifts`);
-  state.person = data; state.lastGiftsJson = JSON.stringify(data.gifts);
+  state.person = { ...data, seenBefore: state.person.seenBefore }; state.lastGiftsJson = JSON.stringify(data.gifts);
   renderPresents(screen, { highlightId });
 }
 
@@ -497,8 +554,18 @@ function openModal(content, { onClose } = {}) {
   back.addEventListener('click', e => { if (e.target === back) closeModal(); });
   modal.querySelector('.close').addEventListener('click', () => closeModal());
   back._onClose = onClose;
+  back._returnFocus = document.activeElement;
   $modalRoot.append(back);
   document.body.style.overflow = 'hidden';
+  // keep keyboard focus inside the dialog
+  back.addEventListener('keydown', e => {
+    if (e.key !== 'Tab') return;
+    const f = [...modal.querySelectorAll('button, a[href], input, textarea, select')].filter(el => !el.disabled && el.offsetParent);
+    if (!f.length) return;
+    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
+    else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+  });
+  requestAnimationFrame(() => modal.querySelector('.close').focus({ preventScroll: true }));
   return modal;
 }
 
@@ -507,12 +574,16 @@ function closeModal(instant = false) {
   if (!back) return;
   document.body.style.overflow = '';
   back._onClose?.();
+  if (back._returnFocus?.isConnected) back._returnFocus.focus({ preventScroll: true });
   if (instant || reduced) return back.remove();
   back.classList.add('closing');
   back.querySelector('.modal').classList.add('closing');
   setTimeout(() => back.remove(), 280);
 }
 addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.me && $app.querySelector('.person') && !$modalRoot.childElementCount) refreshPerson().catch(() => {});
+});
 
 function findGift(id) { return state.person?.gifts.find(g => g.id === id); }
 
@@ -526,6 +597,7 @@ function openGift(id, fromEl, { justClaimed = false } = {}) {
   if (!forMe) {
     if (g.withdrawn) stamp = '<span class="stamp withdrawn">Quitado</span>';
     else if (g.claimedByMe) stamp = `<span class="stamp mine ${justClaimed ? 'slam' : ''}">¡Es tuyo!</span>`;
+    else if (g.helpingMe) stamp = `<span class="stamp mine ${justClaimed ? 'slam' : ''}">¡A medias!</span>`;
     else if (g.claimedBy) stamp = `<span class="stamp taken">Reservado</span>`;
   }
 
@@ -545,7 +617,7 @@ function openGift(id, fromEl, { justClaimed = false } = {}) {
 
   const content = html(`<div>
     <div class="unwrap" style="${paperVars(g.id)}">
-      <div class="photo-big" style="${g.image ? `background-image:${cssUrl(g.image)}` : ''}">${g.image ? '' : '🎁'}</div>
+      <div class="photo-big ${g.image ? '' : 'empty'}" style="${g.image ? `background-image:${cssUrl(g.image)}` : ''}">${g.image ? '' : `<span class="guess">${giftEmoji(g.title)}</span>`}</div>
       ${justClaimed ? '' : '<div class="wrap-l"></div><div class="wrap-r"></div>'}
       ${stamp}
     </div>
@@ -568,11 +640,20 @@ function openGift(id, fromEl, { justClaimed = false } = {}) {
     actions.append(row);
   } else if (g.claimedByMe) {
     actions.append(stepperEl(g));
-    const rel = html('<button class="btn ghost">Ya no lo regalo yo</button>');
+    if (g.helpers.length) actions.append(teamEl(g));
+    const rel = html(`<button class="btn ghost">${g.helpers.length ? `Ya no lo organizo yo (pasa a ${esc(g.helpers[0].name)})` : 'Ya no lo regalo yo'}</button>`);
     rel.addEventListener('click', () => unclaim(g));
     actions.append(rel);
+  } else if (g.helpingMe) {
+    actions.append(teamEl(g));
+    const leave = html('<button class="btn ghost">Ya no me apunto</button>');
+    leave.addEventListener('click', () => toggleHelp(g, false, leave));
+    actions.append(leave);
   } else if (g.claimedBy) {
-    actions.append(html(`<p class="byline" style="text-align:center;margin:0">🎁 Ya se encarga <b>${esc(g.claimedBy.name)}</b> (${esc(STATUS[g.status].label.toLowerCase())}).</p>`));
+    actions.append(html(`<p class="byline" style="text-align:center;margin:0">🎁 Ya se encarga <b>${esc(g.claimedBy.name)}</b>${g.helpers.length ? ` con ${esc(g.helpers.map(h => h.name).join(', '))}` : ''} (${esc(STATUS[g.status].label.toLowerCase())}).</p>`));
+    const join = html('<button class="btn green">🤝 ¡Me apunto a medias!</button>');
+    join.addEventListener('click', () => toggleHelp(g, true, join));
+    actions.append(join);
   } else {
     const claimBtn = html('<button class="btn gold">🎅 ¡Yo lo regalo!</button>');
     claimBtn.addEventListener('click', () => claim(g, claimBtn));
@@ -591,6 +672,29 @@ function openGift(id, fromEl, { justClaimed = false } = {}) {
     const st = content.querySelector('.stamp');
     if (st) setTimeout(() => burstAt(st, { kind: 'confetti', count: 60 }), 200);
   }
+}
+
+// Who is in on this gift, and what each would pay if split evenly.
+function teamEl(g) {
+  const team = [g.claimedBy, ...g.helpers].filter(Boolean);
+  const names = team.map(p => p.name);
+  const people = team.map(p => (p.id === state.me.id ? 'Tú' : p.name));
+  const share = g.price != null ? euro(Math.round((g.price / names.length) * 100) / 100) : null;
+  return html(`<div class="team">
+    <div class="team-faces">${team.map(p => `<span class="face" title="${esc(p.name)}">${esc(p.name.slice(0, 1).toUpperCase())}</span>`).join('')}</div>
+    <p><b>${esc(people.join(' + '))}</b>${share ? `<br>A partes iguales tocáis a <b>${esc(share)}</b> cada uno` : ''}</p>
+  </div>`);
+}
+
+async function toggleHelp(g, join, btn) {
+  btn.disabled = true;
+  try {
+    await api(`/api/gifts/${g.id}/helpers`, { method: join ? 'POST' : 'DELETE' });
+    if (join) { burstAt(btn, { kind: 'confetti' }); toast(`¡Hecho! Lo regaláis a medias con ${g.claimedBy.name} 🤝`); }
+    else toast('Ya no te apuntas a este regalo.');
+    await refreshPerson();
+    openGift(g.id, null, { justClaimed: join });
+  } catch (e) { toast(e.message, true); btn.disabled = false; }
 }
 
 function stepperEl(g) {
@@ -778,7 +882,8 @@ async function openMyClaims() {
   try { claims = await api('/api/my-claims'); } catch (e) { return toast(e.message, true); }
   const groups = new Map();
   claims.forEach(c => { if (!groups.has(c.recipientId)) groups.set(c.recipientId, { name: c.recipientName, items: [] }); groups.get(c.recipientId).items.push(c); });
-  const total = claims.reduce((s, c) => s + (c.price || 0), 0);
+  // Your share: split evenly between the organiser and everyone chipping in.
+  const total = claims.reduce((s, c) => s + (c.price || 0) / (1 + (c.helpers?.length || 0)), 0);
   const done = claims.filter(c => c.status === 'envuelto').length;
 
   const content = html(`<div>
@@ -787,15 +892,15 @@ async function openMyClaims() {
       ? `${claims.length} ${claims.length === 1 ? 'regalo' : 'regalos'} a tu cargo · ${done} ${done === 1 ? 'envuelto' : 'envueltos'}`
       : 'Todavía no te has apuntado a ningún regalo. ¡Elige a alguien y dale una alegría!'}</p>
     <div class="claims"></div>
-    ${claims.length ? `<div class="total"><span>Total aproximado</span><span>${esc(euro(total))}</span></div>` : ''}
+    ${claims.length ? `<div class="total"><span>Tu parte aproximada</span><span>${esc(euro(total))}</span></div>` : ''}
   </div>`);
   const list = content.querySelector('.claims');
   for (const [rid, grp] of groups) {
     const sec = html(`<div class="claim-group"><h3>Para ${esc(grp.name)}</h3></div>`);
     grp.items.forEach(c => {
       const row = html(`<button class="claim">
-        <span class="th" style="${c.image ? `background-image:${cssUrl(c.image)}` : ''}">${c.image ? '' : '🎁'}</span>
-        <span class="tx"><b>${esc(c.title)}</b><small>${esc(c.withdrawn ? 'Lo ha quitado de su carta' : STATUS[c.status].label)}${c.price != null ? ` · ${esc(euro(c.price))}` : ''}</small></span>
+        <span class="th" style="${c.image ? `background-image:${cssUrl(c.image)}` : ''}">${c.image ? '' : giftEmoji(c.title)}</span>
+        <span class="tx"><b>${esc(c.title)}</b><small>${esc(c.withdrawn ? 'Lo ha quitado de su carta' : STATUS[c.status].label)}${c.helpingMe ? ` · a medias con ${esc(c.claimedBy.name)}` : c.helpers.length ? ` · con ${esc(c.helpers.map(h => h.name).join(', '))}` : ''}${c.price != null ? ` · ${esc(euro(c.price))}` : ''}</small></span>
         <span class="st">${STATUS[c.status].icon}</span>
       </button>`);
       row.addEventListener('click', () => { closeModal(true); go(`#p${rid}`); });

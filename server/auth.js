@@ -133,11 +133,11 @@ function clientIp(req) {
   return req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress;
 }
 
-function tooManyAttempts(key) {
+function tooManyAttempts(key, max = MAX_ATTEMPTS) {
   const now = Date.now();
   const entry = attempts.get(key);
   if (!entry || now - entry.first > WINDOW_MS) return false;
-  return entry.count >= MAX_ATTEMPTS;
+  return entry.count >= max;
 }
 
 function recordFailure(key) {

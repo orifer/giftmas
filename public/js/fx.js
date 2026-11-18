@@ -189,4 +189,50 @@ addEventListener('pointerdown', e => {
   }
 }, { passive: true });
 
+// ---------- Santa's sleigh ----------
+// Flies across the sky now and then, or when someone taps the moon.
+let sleighFlying = false;
+export function sleigh() {
+  const layer = document.getElementById('sleigh-layer');
+  if (!layer || sleighFlying || reduced) return;
+  sleighFlying = true;
+  const el = document.createElement('div');
+  el.className = 'sleigh';
+  el.innerHTML = '🦌🦌🦌🛷<span style="margin-left:-.9em;position:relative;top:-.25em">🎅</span><span class="jojo">¡Jo, jo, jo!</span>';
+  layer.append(el);
+  const w = el.getBoundingClientRect().width;
+  const y = innerHeight * rand(0.05, 0.2);
+  const dur = rand(6500, 8500);
+  const frames = [];
+  for (let i = 0; i <= 20; i++) {
+    const t = i / 20;
+    frames.push({ transform: `translate(${innerWidth + 20 - t * (innerWidth + w + 40)}px, ${y + Math.sin(t * Math.PI * 3) * 22 - t * 40}px) rotate(${Math.cos(t * Math.PI * 3) * -4}deg)` });
+  }
+  const anim = el.animate(frames, { duration: dur, easing: 'linear' });
+  const start = performance.now();
+  (function dust() {
+    if (performance.now() - start > dur) return;
+    const r = el.getBoundingClientRect();
+    burst(r.right - 30, r.top + r.height * 0.6, { kind: 'sparkle', count: 2 });
+    requestAnimationFrame(dust);
+  })();
+  anim.finished.then(() => { el.remove(); sleighFlying = false; });
+}
+
+(function scheduleSleigh() {
+  setTimeout(() => { if (!document.hidden) sleigh(); scheduleSleigh(); }, rand(60000, 150000));
+})();
+setTimeout(sleigh, 9000); // a first visit to warm hearts
+
+// Moon tap: the moon sits behind the page, so look at where the tap landed.
+addEventListener('pointerdown', e => {
+  const moon = document.querySelector('.moon');
+  if (!moon || e.target.closest?.('button, a, input, textarea, select, label, .modal, .tag-card')) return;
+  const r = moon.getBoundingClientRect();
+  if (e.clientX >= r.left - 12 && e.clientX <= r.right + 12 && e.clientY >= r.top - 12 && e.clientY <= r.bottom + 12) {
+    burst(r.left + r.width / 2, r.top + r.height / 2, { kind: 'sparkle', count: 30 });
+    sleigh();
+  }
+}, { passive: true });
+
 export { reduced };
