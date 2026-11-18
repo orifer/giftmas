@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1533">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Giftmas</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎁</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@400;600;800;900&family=Caveat:wght@600;700&display=swap">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <!-- The night sky: aurora, stars and snow -->
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <div class="moon" aria-hidden="true"></div>
+
+  <!-- Snowy hills with a sleepy village -->
+  <svg class="village" viewBox="0 0 1440 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="snowA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9f1ff"/><stop offset="1" stop-color="#b9cbef"/></linearGradient>
+      <linearGradient id="snowB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f9ff"/><stop offset="1" stop-color="#cfdcf6"/></linearGradient>
+    </defs>
+    <path d="M0 150 Q 180 90 360 140 T 720 120 T 1080 135 T 1440 110 V260 H0Z" fill="url(#snowA)" opacity=".55"/>
+    <g fill="#16284f" opacity=".75">
+      <path d="M140 140 l18-44 18 44z M150 112 l8-22 8 22z"/>
+      <path d="M1210 128 l20-50 20 50z M1221 98 l9-24 9 24z"/>
+      <path d="M1260 132 l14-34 14 34z"/>
+      <path d="M90 146 l12-30 12 30z"/>
+    </g>
+    <g class="houses">
+      <g transform="translate(420 96)"><path d="M0 30 L28 6 L56 30 V60 H0Z" fill="#1d3262"/><path d="M-4 32 L28 3 L60 32" stroke="#f4f8ff" stroke-width="6" fill="none" stroke-linecap="round"/><rect class="win" x="10" y="36" width="12" height="12" rx="2"/><rect class="win" x="34" y="36" width="12" height="12" rx="2"/></g>
+      <g transform="translate(500 106) scale(.8)"><path d="M0 30 L28 6 L56 30 V60 H0Z" fill="#1d3262"/><path d="M-4 32 L28 3 L60 32" stroke="#f4f8ff" stroke-width="6" fill="none" stroke-linecap="round"/><rect class="win w2" x="22" y="36" width="12" height="14" rx="2"/></g>
+      <g transform="translate(930 92) scale(1.1)"><path d="M0 30 L28 6 L56 30 V60 H0Z" fill="#1d3262"/><path d="M-4 32 L28 3 L60 32" stroke="#f4f8ff" stroke-width="6" fill="none" stroke-linecap="round"/><rect class="win w3" x="10" y="36" width="12" height="12" rx="2"/><rect class="win" x="34" y="36" width="12" height="12" rx="2"/><rect x="40" y="0" width="8" height="18" fill="#1d3262"/></g>
+    </g>
+    <path d="M0 200 Q 240 140 520 190 T 1000 175 T 1440 170 V260 H0Z" fill="url(#snowB)"/>
+  </svg>
+
+  <main id="app" aria-live="polite"></main>
+
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <div id="modal-root"></div>
+  <div id="toast" role="status"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,473 @@
+// Giftmas server: family gift coordination with surprise-safe privacy rules.
+const path = require('node:path');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const express = require('express');
+const { db, UPLOAD_DIR, getSetting, setSetting } = require('./db');
+const auth = require('./auth');
+const { linkPreview, downloadImage } = require('./preview');
+
+const PORT = Number(process.env.PORT || 3000);
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+if (ADMIN_PASSWORD.length < 8) {
+  console.warn('⚠️  ADMIN_PASSWORD is missing or shorter than 8 characters. The admin panel is disabled until you set it.');
+}
+
+const AVATAR_DIR = path.join(UPLOAD_DIR, 'avatars');
+const GIFT_DIR = path.join(UPLOAD_DIR, 'gifts');
+fs.mkdirSync(AVATAR_DIR, { recursive: true });
+fs.mkdirSync(GIFT_DIR, { recursive: true });
+
+const app = express();
+app.set('trust proxy', true);
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  next();
+});
+app.use(express.json({ limit: '200kb' }));
+app.use(auth.sessionMiddleware);
+
+// ---------- helpers ----------
+const STATUSES = ['reservado', 'comprado', 'envuelto'];
+
+function bad(res, msg, code = 400) { return res.status(code).json({ error: msg }); }
+
+function cleanText(v, max) { return typeof v === 'string' ? v.trim().slice(0, max) : ''; }
+
+function cleanLink(v) {
+  const s = cleanText(v, 1000);
+  if (!s) return '';
+  try { const u = new URL(s); return ['http:', 'https:'].includes(u.protocol) ? u.toString() : ''; } catch { return ''; }
+}
+
+function cleanPrice(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = parseFloat(String(v).replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 && n < 1e6 ? Math.round(n * 100) / 100 : null;
+}
+
+function cleanColor(v, fallback) {
+  return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : fallback;
+}
+
+function detectImage(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP') return 'webp';
+  if (buf.slice(0, 3).toString() === 'GIF') return 'gif';
+  if (buf.slice(4, 12).toString().startsWith('ftypavi')) return 'avif';
+  return null;
+}
+
+function saveImage(dir, buf, ext) {
+  const name = `${crypto.randomBytes(12).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(dir, name), buf);
+  return name;
+}
+
+function removeFile(dir, name) {
+  if (!name) return;
+  fs.rm(path.join(dir, path.basename(name)), { force: true }, () => {});
+}
+
+const rawImage = express.raw({ type: ['image/*', 'application/octet-stream'], limit: '10mb' });
+
+function memberPublic(m) {
+  return { id: m.id, name: m.name, emoji: m.emoji, color: m.color, photo: m.photo ? `/avatars/${m.photo}` : null };
+}
+
+const nameCache = () => {
+  const map = new Map(db.prepare('SELECT id, name FROM members').all().map(r => [r.id, r.name]));
+  return id => (id ? map.get(id) || 'Alguien' : null);
+};
+
+// The single place that decides what a viewer may see about a gift.
+function giftView(g, viewer, nameOf) {
+  const forMe = g.recipient_id === viewer.id;
+  const base = {
+    id: g.id,
+    recipientId: g.recipient_id,
+    title: g.title,
+    notes: g.notes,
+    link: g.link,
+    color: g.color,
+    size: g.size,
+    price: g.price,
+    priority: g.priority,
+    image: g.image ? `/uploads/gifts/${g.image}` : null,
+    createdAt: g.created_at,
+    mine: g.created_by === viewer.id,
+  };
+  if (forMe) return base; // never any claim info, never secret or withdrawn items (filtered before)
+  return {
+    ...base,
+    secret: !!g.secret,
+    withdrawn: !!g.withdrawn,
+    createdBy: nameOf(g.created_by),
+    status: g.status,
+    claimedBy: g.claimed_by ? { id: g.claimed_by, name: nameOf(g.claimed_by) } : null,
+    claimedByMe: g.claimed_by === viewer.id,
+  };
+}
+
+function loadGift(id) {
+  return db.prepare('SELECT * FROM gifts WHERE id = ?').get(Number(id));
+}
+
+// A gift the viewer must not know exists behaves as "not found".
+function visibleTo(g, viewer) {
+  if (!g) return false;
+  if (g.recipient_id !== viewer.id) return true;
+  return !g.secret && !g.withdrawn;
+}
+
+function eventInfo() {
+  const now = new Date();
+  let date = getSetting('event_date');
+  if (!date) {
+    const y = now.getMonth() === 11 && now.getDate() > 25 ? now.getFullYear() + 1 : now.getFullYear();
+    date = `${y}-12-25`;
+  }
+  return {
+    eventName: getSetting('event_name', 'Navidad'),
+    eventDate: date,
+    familyName: getSetting('family_name', 'nuestra familia'),
+  };
+}
+
+// ---------- public ----------
+app.get('/api/settings', (_req, res) => res.json(eventInfo()));
+
+app.get('/api/members/public', (_req, res) => {
+  const rows = db.prepare('SELECT * FROM members WHERE password_hash IS NOT NULL ORDER BY sort_order, id').all();
+  res.json(rows.map(memberPublic));
+});
+
+app.get('/api/me', (req, res) => {
+  res.json({ member: req.member ? memberPublic(req.member) : null });
+});
+
+app.post('/api/login', (req, res) => {
+  const memberId = Number(req.body?.memberId);
+  const password = String(req.body?.password || '').trim().toLowerCase();
+  const key = `m:${auth.clientIp(req)}:${memberId}`;
+  if (auth.tooManyAttempts(key)) return bad(res, 'Demasiados intentos. Espera unos minutos y vuelve a probar.', 429);
+  const m = db.prepare('SELECT * FROM members WHERE id = ?').get(memberId);
+  if (!m || !auth.verifyPassword(password, m.password_hash)) {
+    auth.recordFailure(key);
+    return bad(res, 'Esa no es la contraseña. ¡Inténtalo otra vez!', 401);
+  }
+  auth.clearFailures(key);
+  auth.setSession(req, res, { role: 'member', id: m.id, v: m.token_version });
+  res.json({ member: memberPublic(m) });
+});
+
+app.post('/api/logout', (_req, res) => { auth.clearSession(res); res.json({ ok: true }); });
+
+// Avatars are public (shown on the "¿Quién eres?" screen). Gift photos need a session.
+app.use('/avatars', express.static(AVATAR_DIR, { maxAge: '30d', immutable: true }));
+app.use('/uploads/gifts', (req, res, next) => (req.member || req.isAdmin ? next() : res.sendStatus(401)),
+  express.static(GIFT_DIR, { maxAge: '30d', immutable: true }));
+
+// ---------- family members ----------
+const member = express.Router();
+member.use(auth.requireMember);
+
+member.get('/family', (req, res) => {
+  const rows = db.prepare('SELECT * FROM members WHERE password_hash IS NOT NULL ORDER BY sort_order, id').all();
+  const counts = db.prepare(`
+    SELECT recipient_id,
+           SUM(CASE WHEN withdrawn = 0 THEN 1 ELSE 0 END) AS total,
+           SUM(CASE WHEN withdrawn = 0 AND claimed_by IS NULL THEN 1 ELSE 0 END) AS free,
+           SUM(CASE WHEN claimed_by = ? THEN 1 ELSE 0 END) AS byMe
+    FROM gifts GROUP BY recipient_id`).all(req.member.id);
+  const byId = new Map(counts.map(c => [c.recipient_id, c]));
+  const myWishes = db.prepare('SELECT COUNT(*) AS n FROM gifts WHERE recipient_id = ? AND secret = 0 AND withdrawn = 0').get(req.member.id).n;
+  res.json({
+    me: { ...memberPublic(req.member), wishes: myWishes },
+    others: rows.filter(r => r.id !== req.member.id).map(r => {
+      const c = byId.get(r.id) || {};
+      return { ...memberPublic(r), total: c.total || 0, free: c.free || 0, byMe: c.byMe || 0 };
+    }),
+  });
+});
+
+member.get('/members/:id/gifts', (req, res) => {
+  const recipient = db.prepare('SELECT * FROM members WHERE id = ?').get(Number(req.params.id));
+  if (!recipient) return bad(res, 'No encuentro a esa persona.', 404);
+  const forMe = recipient.id === req.member.id;
+  const rows = forMe
+    ? db.prepare('SELECT * FROM gifts WHERE recipient_id = ? AND secret = 0 AND withdrawn = 0 ORDER BY priority DESC, id DESC').all(recipient.id)
+    : db.prepare('SELECT * FROM gifts WHERE recipient_id = ? ORDER BY withdrawn, priority DESC, id DESC').all(recipient.id);
+  const nameOf = nameCache();
+  res.json({ recipient: memberPublic(recipient), forMe, gifts: rows.map(g => giftView(g, req.member, nameOf)) });
+});
+
+member.get('/my-claims', (req, res) => {
+  const rows = db.prepare('SELECT * FROM gifts WHERE claimed_by = ? ORDER BY recipient_id, id').all(req.member.id);
+  const nameOf = nameCache();
+  res.json(rows.map(g => ({ ...giftView(g, req.member, nameOf), recipientName: nameOf(g.recipient_id) })));
+});
+
+function readGiftFields(body) {
+  return {
+    title: cleanText(body.title, 140),
+    notes: cleanText(body.notes, 1000),
+    link: cleanLink(body.link),
+    color: cleanText(body.color, 60),
+    size: cleanText(body.size, 60),
+    price: cleanPrice(body.price),
+    priority: [1, 2, 3].includes(Number(body.priority)) ? Number(body.priority) : 2,
+  };
+}
+
+async function attachRemoteImage(giftId, imageUrl) {
+  if (!imageUrl) return;
+  try {
+    const { ext, body } = await downloadImage(imageUrl);
+    const name = saveImage(GIFT_DIR, body, ext);
+    db.prepare("UPDATE gifts SET image = ?, updated_at = datetime('now') WHERE id = ?").run(name, giftId);
+  } catch (e) {
+    console.warn('Could not download gift image:', e.message);
+  }
+}
+
+member.post('/members/:id/gifts', async (req, res) => {
+  const recipient = db.prepare('SELECT id FROM members WHERE id = ?').get(Number(req.params.id));
+  if (!recipient) return bad(res, 'No encuentro a esa persona.', 404);
+  const f = readGiftFields(req.body || {});
+  if (!f.title) return bad(res, 'Ponle un nombre al regalo.');
+  const secret = recipient.id === req.member.id ? 0 : 1;
+  const { lastInsertRowid } = db.prepare(`
+    INSERT INTO gifts (recipient_id, created_by, title, notes, link, color, size, price, priority, secret)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(recipient.id, req.member.id, f.title, f.notes, f.link, f.color, f.size, f.price, f.priority, secret);
+  await attachRemoteImage(lastInsertRowid, cleanLink(req.body?.imageUrl));
+  res.status(201).json(giftView(loadGift(lastInsertRowid), req.member, nameCache()));
+});
+
+member.patch('/gifts/:id', async (req, res) => {
+  const g = loadGift(req.params.id);
+  if (!visibleTo(g, req.member)) return bad(res, 'Ese regalo ya no existe.', 404);
+  if (g.created_by !== req.member.id) return bad(res, 'Solo quien añadió este regalo puede cambiarlo.', 403);
+  const f = readGiftFields({ ...g, ...req.body });
+  if (!f.title) return bad(res, 'Ponle un nombre al regalo.');
+  db.prepare(`UPDATE gifts SET title=?, notes=?, link=?, color=?, size=?, price=?, priority=?, updated_at=datetime('now') WHERE id=?`)
+    .run(f.title, f.notes, f.link, f.color, f.size, f.price, f.priority, g.id);
+  if (req.body?.imageUrl) {
+    const old = g.image;
+    await attachRemoteImage(g.id, cleanLink(req.body.imageUrl));
+    if (loadGift(g.id).image !== old) removeFile(GIFT_DIR, old);
+  }
+  res.json(giftView(loadGift(g.id), req.member, nameCache()));
+});
+
+member.put('/gifts/:id/image', rawImage, (req, res) => {
+  const g = loadGift(req.params.id);
+  if (!visibleTo(g, req.member)) return bad(res, 'Ese regalo ya no existe.', 404);
+  if (g.created_by !== req.member.id) return bad(res, 'Solo quien añadió este regalo puede cambiar la foto.', 403);
+  const ext = detectImage(req.body);
+  if (!ext) return bad(res, 'Ese archivo no parece una imagen.');
+  const name = saveImage(GIFT_DIR, req.body, ext);
+  db.prepare("UPDATE gifts SET image = ?, updated_at = datetime('now') WHERE id = ?").run(name, g.id);
+  removeFile(GIFT_DIR, g.image);
+  res.json(giftView(loadGift(g.id), req.member, nameCache()));
+});
+
+member.delete('/gifts/:id', (req, res) => {
+  const g = loadGift(req.params.id);
+  if (!visibleTo(g, req.member)) return bad(res, 'Ese regalo ya no existe.', 404);
+  const isCreator = g.created_by === req.member.id;
+  const isClaimerOfWithdrawn = g.withdrawn && g.claimed_by === req.member.id;
+  if (!isCreator && !isClaimerOfWithdrawn) return bad(res, 'Solo quien añadió este regalo puede borrarlo.', 403);
+  // The recipient removing a wish someone already claimed: keep it for the buyer, flagged, so nobody is left hanging.
+  if (g.recipient_id === req.member.id && g.claimed_by && !g.withdrawn) {
+    db.prepare("UPDATE gifts SET withdrawn = 1, updated_at = datetime('now') WHERE id = ?").run(g.id);
+  } else {
+    db.prepare('DELETE FROM gifts WHERE id = ?').run(g.id);
+    removeFile(GIFT_DIR, g.image);
+  }
+  res.json({ ok: true });
+});
+
+member.post('/gifts/:id/claim', (req, res) => {
+  const g = loadGift(req.params.id);
+  if (!visibleTo(g, req.member)) return bad(res, 'Ese regalo ya no existe.', 404);
+  if (g.recipient_id === req.member.id) return bad(res, '¡No puedes regalarte a ti mismo! 😄', 403);
+  if (g.withdrawn) return bad(res, 'Este regalo se ha quitado de la lista.', 409);
+  const r = db.prepare("UPDATE gifts SET claimed_by = ?, status = 'reservado', updated_at = datetime('now') WHERE id = ? AND claimed_by IS NULL")
+    .run(req.member.id, g.id);
+  if (!r.changes) {
+    const nameOf = nameCache();
+    return bad(res, `Te han ganado: ${nameOf(loadGift(g.id).claimed_by)} ya se encarga de este.`, 409);
+  }
+  res.json(giftView(loadGift(g.id), req.member, nameCache()));
+});
+
+member.patch('/gifts/:id/claim', (req, res) => {
+  const g = loadGift(req.params.id);
+  if (!g || g.claimed_by !== req.member.id) return bad(res, 'Este regalo no lo tienes reservado tú.', 403);
+  const status = String(req.body?.status || '');
+  if (!STATUSES.includes(status)) return bad(res, 'Estado no válido.');
+  db.prepare("UPDATE gifts SET status = ?, updated_at = datetime('now') WHERE id = ?").run(status, g.id);
+  res.json(giftView(loadGift(g.id), req.member, nameCache()));
+});
+
+member.delete('/gifts/:id/claim', (req, res) => {
+  const g = loadGift(req.params.id);
+  if (!g || g.claimed_by !== req.member.id) return bad(res, 'Este regalo no lo tienes reservado tú.', 403);
+  if (g.withdrawn) {
+    db.prepare('DELETE FROM gifts WHERE id = ?').run(g.id);
+    removeFile(GIFT_DIR, g.image);
+    return res.json({ ok: true, deleted: true });
+  }
+  db.prepare("UPDATE gifts SET claimed_by = NULL, status = 'libre', updated_at = datetime('now') WHERE id = ?").run(g.id);
+  res.json(giftView(loadGift(g.id), req.member, nameCache()));
+});
+
+member.post('/preview', async (req, res) => {
+  try {
+    res.json(await linkPreview(String(req.body?.url || '')));
+  } catch (e) {
+    bad(res, e.message || 'No he podido leer esa página.');
+  }
+});
+
+// ---------- admin ----------
+const admin = express.Router();
+
+admin.post('/login', (req, res) => {
+  const key = `a:${auth.clientIp(req)}`;
+  if (ADMIN_PASSWORD.length < 8) return bad(res, 'Falta configurar ADMIN_PASSWORD en el servidor.', 503);
+  if (auth.tooManyAttempts(key)) return bad(res, 'Demasiados intentos. Espera unos minutos.', 429);
+  if (!auth.safeEqualStrings(String(req.body?.password || ''), ADMIN_PASSWORD)) {
+    auth.recordFailure(key);
+    return bad(res, 'Contraseña incorrecta.', 401);
+  }
+  auth.clearFailures(key);
+  auth.setSession(req, res, { role: 'admin', v: auth.adminVersion() });
+  res.json({ ok: true });
+});
+
+admin.get('/me', (req, res) => res.json({ admin: req.isAdmin }));
+admin.post('/logout', (_req, res) => { auth.clearSession(res); res.json({ ok: true }); });
+
+admin.use(auth.requireAdmin);
+
+function adminMember(m) {
+  // No gift details or per-person counts on purpose: the admin is probably a family member too.
+  return { ...memberPublic(m), hasPassword: !!m.password_hash, sortOrder: m.sort_order };
+}
+
+admin.get('/members', (_req, res) => {
+  res.json(db.prepare('SELECT * FROM members ORDER BY sort_order, id').all().map(adminMember));
+});
+
+admin.post('/members', (req, res) => {
+  const name = cleanText(req.body?.name, 40);
+  if (!name) return bad(res, 'Escribe un nombre.');
+  const emoji = cleanText(req.body?.emoji, 8) || '🎄';
+  const color = cleanColor(req.body?.color, '#c0392b');
+  const password = auth.generatePassword();
+  const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM members').get().m;
+  const { lastInsertRowid } = db.prepare('INSERT INTO members (name, emoji, color, password_hash, sort_order) VALUES (?, ?, ?, ?, ?)')
+    .run(name, emoji, color, auth.hashPassword(password), max + 1);
+  res.status(201).json({ member: adminMember(db.prepare('SELECT * FROM members WHERE id = ?').get(lastInsertRowid)), password });
+});
+
+admin.patch('/members/:id', (req, res) => {
+  const m = db.prepare('SELECT * FROM members WHERE id = ?').get(Number(req.params.id));
+  if (!m) return bad(res, 'No existe.', 404);
+  const name = cleanText(req.body?.name ?? m.name, 40) || m.name;
+  const emoji = cleanText(req.body?.emoji ?? m.emoji, 8) || m.emoji;
+  const color = cleanColor(req.body?.color, m.color);
+  db.prepare('UPDATE members SET name = ?, emoji = ?, color = ? WHERE id = ?').run(name, emoji, color, m.id);
+  res.json(adminMember(db.prepare('SELECT * FROM members WHERE id = ?').get(m.id)));
+});
+
+admin.put('/members/:id/photo', rawImage, (req, res) => {
+  const m = db.prepare('SELECT * FROM members WHERE id = ?').get(Number(req.params.id));
+  if (!m) return bad(res, 'No existe.', 404);
+  const ext = detectImage(req.body);
+  if (!ext) return bad(res, 'Ese archivo no parece una imagen.');
+  const name = saveImage(AVATAR_DIR, req.body, ext);
+  db.prepare('UPDATE members SET photo = ? WHERE id = ?').run(name, m.id);
+  removeFile(AVATAR_DIR, m.photo);
+  res.json(adminMember(db.prepare('SELECT * FROM members WHERE id = ?').get(m.id)));
+});
+
+admin.delete('/members/:id/photo', (req, res) => {
+  const m = db.prepare('SELECT * FROM members WHERE id = ?').get(Number(req.params.id));
+  if (!m) return bad(res, 'No existe.', 404);
+  db.prepare('UPDATE members SET photo = NULL WHERE id = ?').run(m.id);
+  removeFile(AVATAR_DIR, m.photo);
+  res.json(adminMember(db.prepare('SELECT * FROM members WHERE id = ?').get(m.id)));
+});
+
+admin.post('/members/:id/password', (req, res) => {
+  const m = db.prepare('SELECT * FROM members WHERE id = ?').get(Number(req.params.id));
+  if (!m) return bad(res, 'No existe.', 404);
+  const password = auth.generatePassword();
+  // Bumping token_version logs this person out everywhere.
+  db.prepare('UPDATE members SET password_hash = ?, token_version = token_version + 1 WHERE id = ?').run(auth.hashPassword(password), m.id);
+  res.json({ password });
+});
+
+admin.delete('/members/:id', (req, res) => {
+  const m = db.prepare('SELECT * FROM members WHERE id = ?').get(Number(req.params.id));
+  if (!m) return bad(res, 'No existe.', 404);
+  const images = db.prepare('SELECT image FROM gifts WHERE recipient_id = ? AND image IS NOT NULL').all(m.id);
+  db.prepare('DELETE FROM members WHERE id = ?').run(m.id);
+  images.forEach(i => removeFile(GIFT_DIR, i.image));
+  removeFile(AVATAR_DIR, m.photo);
+  res.json({ ok: true });
+});
+
+admin.post('/order', (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
+  const stmt = db.prepare('UPDATE members SET sort_order = ? WHERE id = ?');
+  ids.forEach((id, i) => stmt.run(i + 1, id));
+  res.json({ ok: true });
+});
+
+admin.put('/settings', (req, res) => {
+  const name = cleanText(req.body?.eventName, 40);
+  const date = cleanText(req.body?.eventDate, 10);
+  const family = cleanText(req.body?.familyName, 60);
+  if (name) setSetting('event_name', name);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) setSetting('event_date', date);
+  if (family) setSetting('family_name', family);
+  res.json(eventInfo());
+});
+
+admin.get('/stats', (_req, res) => {
+  const s = db.prepare(`SELECT COUNT(*) AS total,
+      SUM(CASE WHEN claimed_by IS NOT NULL THEN 1 ELSE 0 END) AS claimed,
+      SUM(CASE WHEN status IN ('comprado','envuelto') THEN 1 ELSE 0 END) AS bought
+    FROM gifts WHERE withdrawn = 0`).get();
+  res.json({ total: s.total || 0, claimed: s.claimed || 0, bought: s.bought || 0 });
+});
+
+app.use('/api/admin', admin);
+app.use('/api', member); // after admin, so admin routes never hit the member login check
+
+app.use('/api', (_req, res) => bad(res, 'No encontrado.', 404));
+
+// ---------- static front end ----------
+const PUBLIC = path.join(__dirname, '..', 'public');
+app.use(express.static(PUBLIC, { maxAge: '1h' }));
+app.get('/admin', (_req, res) => res.sendFile(path.join(PUBLIC, 'admin', 'index.html')));
+app.get('*', (_req, res) => res.sendFile(path.join(PUBLIC, 'index.html')));
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, _req, res, _next) => {
+  if (err.type === 'entity.too.large') return bad(res, 'La imagen es demasiado grande (máx. 10 MB).', 413);
+  console.error(err);
+  bad(res, 'Algo ha fallado en el servidor.', 500);
+});
+
+app.listen(PORT, () => console.log(`🎄 Giftmas listening on http://localhost:${PORT}`));
