@@ -1,0 +1,14 @@
+services:
+  giftmas:
+    build: .
+    image: giftmas:latest
+    container_name: giftmas
+    restart: unless-stopped
+    # Unraid default "nobody:users" so files in appdata stay manageable
+    user: "99:100"
+    env_file: .env
+    ports:
+      - "3000:3000"
+    volumes:
+      # On Unraid, point this at your appdata share
+      - /mnt/user/appdata/giftmas:/data
