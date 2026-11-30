@@ -51,6 +51,9 @@
   .mrow .fields { width: 100%; }
 }
 
+.season-note { margin: 0; color: var(--snow-dim); font-weight: 700; }
+.season-note b { color: var(--snow); }
+.panel.season { background: linear-gradient(135deg, #fff3d1, var(--paper)); border: 3px dashed var(--gold-deep); }
 .admin .link-row { display: flex; gap: 8px; }
 .admin .link-row .input { flex: 1; min-width: 0; }
 

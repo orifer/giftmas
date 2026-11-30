@@ -88,4 +88,14 @@ test('privacy and claiming rules', async () => {
   assert.equal((await fetch(B + '/healthz')).status, 200);
   const page = await (await fetch(B + '/')).text();
   assert.ok(page.includes(`content="${B}/icons/og-image.jpg"`), 'link preview uses absolute URL');
+
+  // season closed: everything is locked for the family until the admin opens the next season
+  await admin('/api/admin/settings', { method: 'PUT', body: { eventDate: '2025-12-25', closeDate: '2025-12-30' } });
+  assert.equal((await P('/api/settings')).data.closed, true);
+  assert.equal((await P('/api/family')).status, 423, 'members locked out when closed');
+  assert.equal((await client()('/api/login', { method: 'POST', body: { memberId: papa.member.id, password: papa.password } })).status, 423);
+  const reopened = (await admin('/api/admin/season/reopen', { method: 'POST' })).data;
+  assert.equal(reopened.closed, false);
+  assert.ok(reopened.eventDate > '2025-12-25', 'season moved to next year');
+  assert.equal((await P('/api/family')).status, 200, 'open again after reopening');
 });

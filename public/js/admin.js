@@ -24,6 +24,8 @@ function toast(msg, err = false) {
   clearTimeout(tt); tt = setTimeout(() => $toast.classList.remove('show'), 3000);
 }
 
+const fmtDate = d => new Date(`${d}T12:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+
 async function copy(text, btn) {
   try { await navigator.clipboard.writeText(text); toast('Copiado 📋'); burstAt(btn, { kind: 'sparkle', count: 14 }); }
   catch { toast('No he podido copiar. Selecciona el texto y cópialo a mano.', true); }
@@ -82,6 +84,11 @@ async function renderPanel() {
       <h1 class="title" style="font-size:clamp(1.9rem,7vw,2.8rem);text-align:left">Taller de Santa</h1>
       <div class="row" style="flex:none;gap:8px"><a class="pill-btn" href="/" style="text-decoration:none">🎄 Ver web</a><button class="pill-btn" data-a="logout">🚪</button></div>
     </header>
+    ${settings.closed ? `<div class="panel season closed">
+      <h2>🎁 El taller está cerrado</h2>
+      <p class="help">Desde el ${esc(fmtDate(settings.closeDate))}, la familia ve el regalo gigante y no puede cambiar nada. Las listas siguen guardadas.</p>
+      <button class="btn gold" data-a="reopen">🎄 Abrir la temporada de ${esc(settings.nextEventDate.slice(0, 4))}</button>
+    </div>` : `<p class="season-note">🟢 Taller abierto hasta el <b>${esc(fmtDate(settings.closeDate))}</b></p>`}
     <div class="stats">
       <div class="stat"><b>${stats.total}</b><span>ideas en total</span></div>
       <div class="stat"><b>${stats.claimed}</b><span>reservadas</span></div>
@@ -132,6 +139,9 @@ async function renderPanel() {
           <input class="input" name="eventName" maxlength="40" value="${esc(settings.eventName)}"></label>
         <label style="display:flex;flex-direction:column;gap:6px;font-weight:800">Fecha
           <input class="input" type="date" name="eventDate" value="${esc(settings.eventDate)}"></label>
+        <label class="full" style="display:flex;flex-direction:column;gap:6px;font-weight:800">El taller cierra después del
+          <input class="input" type="date" name="closeDate" value="${esc(settings.closeDate)}">
+          <span style="font-weight:600;color:#5a6385;font-size:.85rem">Desde el día siguiente, la familia solo verá un regalo gigante cerrado y un "¡hasta el año que viene!".</span></label>
         <button class="btn green small full" type="submit">Guardar</button>
       </form>
     </div>
@@ -143,6 +153,12 @@ async function renderPanel() {
 
   screen.querySelector('[data-a="logout"]').addEventListener('click', async () => { await api('/api/admin/logout', { method: 'POST' }); renderLogin(); });
   screen.querySelector('[data-a="copyall"]').addEventListener('click', e => copy(issued.map(x => `${x.name}: ${x.password}`).join('\n'), e.currentTarget));
+  screen.querySelector('[data-a="reopen"]')?.addEventListener('click', async e => {
+    const b = e.currentTarget;
+    if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = '¿Seguro? Toca otra vez para abrir'; return; }
+    try { await api('/api/admin/season/reopen', { method: 'POST' }); confettiRain(2); toast('¡Taller abierto! 🎄'); renderPanel(); }
+    catch (err) { toast(err.message, true); }
+  });
   screen.querySelector('[data-a="copylink"]').addEventListener('click', e => copy(location.origin, e.currentTarget));
   screen.querySelector('[data-a="print"]').addEventListener('click', () => printTags(settings));
 

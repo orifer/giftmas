@@ -463,6 +463,37 @@ img { max-width: 100%; display: block; }
 .claim .st { font-size: 1.4rem; }
 .total { display: flex; justify-content: space-between; font-weight: 900; font-size: 1.1rem; padding: 12px 4px 0; border-top: 2px dashed #e0d6bf; margin-top: 8px; font-variant-numeric: tabular-nums; }
 
+/* ---------- season closed: one giant wrapped gift ---------- */
+.closed-season { min-height: 80vh; justify-content: center; text-align: center; }
+.mega-wrap { margin: clamp(64px, 16vw, 90px) 0 6px; }
+.mega-gift {
+  --paper-a: #e0344f; --paper-b: #b8213a; --ribbon: #f6c453;
+  position: relative; display: block; width: min(300px, 72vw); border: 0; background: none; padding: 0; cursor: pointer;
+}
+.mega-gift .bow { position: absolute; left: 50%; top: -24%; width: 62%; height: auto; transform: translateX(-50%); z-index: 3; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .35)); }
+.mega-lid {
+  position: relative; display: block; height: 22%; aspect-ratio: auto; min-height: 56px; margin: 0 -5%; border-radius: 14px 14px 6px 6px; z-index: 2;
+  background: repeating-linear-gradient(45deg, var(--paper-a) 0 18px, var(--paper-b) 18px 36px); box-shadow: inset 0 -8px 0 rgba(0, 0, 0, .18), 0 10px 20px rgba(0, 0, 0, .3);
+}
+.mega-lid::before, .mega-box::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 15%; transform: translateX(-50%); background: var(--ribbon); box-shadow: inset 0 0 0 3px rgba(0, 0, 0, .08); }
+.mega-box {
+  position: relative; display: grid; place-items: center; aspect-ratio: 1 / .85; border-radius: 0 0 18px 18px;
+  background: repeating-linear-gradient(45deg, var(--paper-a) 0 18px, var(--paper-b) 18px 36px);
+  box-shadow: 0 40px 60px -20px rgba(0, 0, 0, .7), inset 0 -14px 0 rgba(0, 0, 0, .12);
+}
+.mega-box::after { content: ''; position: absolute; top: 50%; left: 0; right: 0; height: 15%; transform: translateY(-50%); background: var(--ribbon); box-shadow: inset 0 0 0 3px rgba(0, 0, 0, .08); }
+.mega-tag {
+  position: relative; z-index: 2; display: flex; flex-direction: column; gap: 2px; padding: 12px 18px; transform: rotate(-8deg) translate(18%, 38%);
+  background: var(--paper); color: var(--ink); border-radius: 10px; box-shadow: 0 8px 18px rgba(0, 0, 0, .35); font-weight: 800; font-size: .85rem;
+}
+.mega-tag b { font-family: var(--font-hand); font-size: 1.6rem; line-height: 1; color: var(--berry-dark); }
+.mega-gift.jiggle { animation: jiggle .7s cubic-bezier(.36, .07, .19, .97); }
+.mega-gift.jiggle .mega-lid { animation: lidTry .7s ease; }
+@keyframes jiggle { 15% { transform: rotate(-6deg) scale(1.03); } 35% { transform: rotate(5deg); } 55% { transform: rotate(-3deg); } 75% { transform: rotate(2deg); } }
+@keyframes lidTry { 30% { transform: translateY(-18px) rotate(-3deg); } 60% { transform: translateY(-6px) rotate(2deg); } }
+.tease { min-height: 1.6em; margin: 0; font-family: var(--font-hand); font-size: 1.9rem; color: #ffe7a8; text-shadow: 0 2px 10px rgba(0, 0, 0, .6); }
+.tease.pop { animation: popIn .5s cubic-bezier(.2, 1.4, .4, 1); }
+
 /* toast */
 #toast {
   position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); z-index: 70; transform: translate(-50%, calc(100% + 60px)); visibility: hidden;

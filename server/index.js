@@ -145,18 +145,40 @@ function visibleTo(g, viewer) {
   return !g.secret && !g.withdrawn;
 }
 
+// "Today" in the family's time zone, as YYYY-MM-DD (the container itself usually runs in UTC).
+const APP_TZ = process.env.APP_TIMEZONE || 'Europe/Madrid';
+function today() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: APP_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+function addYear(date) {
+  const [y, m, d] = date.split('-');
+  return `${Number(y) + 1}-${m}-${d}`;
+}
+
+// The season: the gift workshop is open until the closing date (by default 30 December of the event's year),
+// then shows a giant closed gift until the admin opens next year's season.
 function eventInfo() {
-  const now = new Date();
   let date = getSetting('event_date');
   if (!date) {
-    const y = now.getMonth() === 11 && now.getDate() > 25 ? now.getFullYear() + 1 : now.getFullYear();
-    date = `${y}-12-25`;
+    // Fix the date once, so the season doesn't silently roll over to next year after Christmas.
+    date = `${today().slice(0, 4)}-12-25`;
+    setSetting('event_date', date);
   }
+  const defaultClose = date > `${date.slice(0, 4)}-12-30` ? date : `${date.slice(0, 4)}-12-30`;
+  const closeDate = getSetting('close_date') || defaultClose;
   return {
     eventName: getSetting('event_name', 'Navidad'),
     eventDate: date,
+    closeDate,
+    closed: today() > closeDate,
+    nextEventDate: addYear(date),
     familyName: getSetting('family_name', 'nuestra familia'),
   };
+}
+
+function closedError(res) {
+  return bad(res, 'El taller de Santa está cerrado hasta el año que viene. 🎁', 423);
 }
 
 // ---------- public ----------
@@ -172,6 +194,7 @@ app.get('/api/me', (req, res) => {
 });
 
 app.post('/api/login', (req, res) => {
+  if (eventInfo().closed) return closedError(res);
   const memberId = Number(req.body?.memberId);
   const password = String(req.body?.password || '').trim().toLowerCase();
   const key = `m:${auth.clientIp(req)}:${memberId}`;
@@ -198,6 +221,7 @@ app.use('/uploads/gifts', (req, res, next) => (req.member || req.isAdmin ? next(
 // ---------- family members ----------
 const member = express.Router();
 member.use(auth.requireMember);
+member.use((_req, res, next) => (eventInfo().closed ? closedError(res) : next()));
 
 member.get('/family', (req, res) => {
   const rows = db.prepare('SELECT * FROM members WHERE password_hash IS NOT NULL ORDER BY sort_order, id').all();
@@ -487,9 +511,24 @@ admin.put('/settings', (req, res) => {
   const name = cleanText(req.body?.eventName, 40);
   const date = cleanText(req.body?.eventDate, 10);
   const family = cleanText(req.body?.familyName, 60);
+  const close = cleanText(req.body?.closeDate, 10);
   if (name) setSetting('event_name', name);
   if (/^\d{4}-\d{2}-\d{2}$/.test(date)) setSetting('event_date', date);
   if (family) setSetting('family_name', family);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(close)) setSetting('close_date', close);
+  // A closing date before the celebration makes no sense: fall back to the default.
+  const s = eventInfo();
+  if (getSetting('close_date') && s.closeDate < s.eventDate) db.prepare("DELETE FROM settings WHERE key = 'close_date'").run();
+  res.json(eventInfo());
+});
+
+// Open next year's season: move the celebration one year ahead and use its default closing date.
+admin.post('/season/reopen', (_req, res) => {
+  const { eventDate } = eventInfo();
+  let next = eventDate;
+  while (`${next.slice(0, 4)}-12-30` < today()) next = addYear(next);
+  setSetting('event_date', next);
+  db.prepare("DELETE FROM settings WHERE key = 'close_date'").run();
   res.json(eventInfo());
 });
 

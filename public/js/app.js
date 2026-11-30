@@ -36,6 +36,13 @@ async function api(path, { method = 'GET', body, raw } = {}) {
     renderWho();
     throw new Error(data.error || 'Tienes que entrar primero.');
   }
+  if (res.status === 423) { // the season just closed: show the giant gift
+    stopPolling();
+    closeModal(true);
+    state.settings = { ...(state.settings || {}), closed: true };
+    api('/api/settings').then(s => { state.settings = s; renderClosed(); }).catch(() => renderClosed());
+    throw new Error(data.error || 'El taller está cerrado.');
+  }
   if (!res.ok) throw new Error(data.error || 'Algo ha salido mal.');
   return data;
 }
@@ -157,11 +164,52 @@ addEventListener('hashchange', () => route());
 async function route() {
   const opts = routeOpts; routeOpts = null;
   closeModal(true);
+  if (state.settings?.closed) return renderClosed();
   if (!state.me) return renderWho();
   const m = location.hash.match(/^#p(\d+)$/);
   if (m) return renderPerson(Number(m[1]), opts);
   if (location.hash === '#yo') return renderPerson(state.me.id, opts);
   return renderHome(opts);
+}
+
+// ---------- screen: season closed ----------
+const CLOSED_TEASES = [
+  '¡Ni se te ocurra! 😄', 'Todavía no… 🤫', 'Santa está de vacaciones 🏖️', 'Los elfos están durmiendo 😴',
+  'Este regalo se abre la próxima Navidad', '¡Sin trampas! 👀', 'Shh… vuelve en noviembre', 'Ho, ho… ¡no! 🎅',
+];
+let teaseIdx = 0;
+
+function renderClosed() {
+  stopPolling();
+  const { nextEventDate, eventName, familyName } = state.settings;
+  const [y, mo, d] = nextEventDate.split('-').map(Number);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Math.round((new Date(y, mo - 1, d) - today) / 864e5);
+  const screen = html(`
+    <section class="screen closed-season">
+      <h1 class="title">¡Hasta el año que viene!</h1>
+      <p class="subtitle">El taller de Santa de ${esc(familyName)} ha cerrado. Gracias por tantas ideas, regalos y secretos bien guardados 🤫</p>
+      <div class="floater mega-wrap" style="${floatVars('mega')};--amp:18px;--tilt:3deg">
+        <button class="mega-gift" aria-label="Regalo gigante cerrado hasta ${esc(eventName)} ${y}">
+          ${BOW_SVG}
+          <span class="mega-lid"></span>
+          <span class="mega-box">
+            <span class="mega-tag"><span>No abrir hasta</span><b>${esc(eventName)} ${y}</b></span>
+          </span>
+        </button>
+      </div>
+      <p class="tease" aria-live="polite"></p>
+      <div class="countdown"><span class="bell">⏳</span><span>Faltan <span class="num">${days}</span> días para ${esc(eventName)} ${y}</span></div>
+    </section>`);
+  const gift = screen.querySelector('.mega-gift');
+  const tease = screen.querySelector('.tease');
+  gift.addEventListener('click', () => {
+    gift.classList.remove('jiggle'); void gift.offsetWidth; gift.classList.add('jiggle');
+    burstAt(gift.querySelector('.mega-lid'), { kind: 'sparkle', count: 30 });
+    tease.textContent = CLOSED_TEASES[teaseIdx++ % CLOSED_TEASES.length];
+    tease.classList.remove('pop'); void tease.offsetWidth; tease.classList.add('pop');
+  });
+  $app.replaceChildren(screen);
 }
 
 // ---------- screen: ¿Quién eres? ----------
