@@ -13,6 +13,7 @@ The interface is in Spanish and built for phones first.
 - **¡Nuevo!** badges on ideas added since your last visit, and a "✨ novedades" chip on that person's ornament.
 - Gifts without a photo get an emoji guessed from their name (libro 📚, bufanda 🧣, zapatillas 👟…).
 - 🛷 Santa's sleigh crosses the sky now and then. Tap the moon to call it.
+- **End of season.** After the closing date (30 December by default, editable in `/admin`), the app turns into one giant wrapped gift: "¡Hasta el año que viene!", a countdown to next Christmas, and nothing can be changed. Lists stay saved. Open next year's season with one button in `/admin`.
 - **Taller de Santa (`/admin`).** A separate admin login to add family members, upload their photos, generate passwords and set the date. It shows no gift details, so the admin can also be a family member.
   - **🖨️ Imprimir etiquetas regalo** prints each new password on a cut-out gift tag to hand over in person.
   - **Enlace para la familia** copies the link or sends it by WhatsApp. Shared links show a festive preview card.
