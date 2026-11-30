@@ -49,25 +49,43 @@ Other details:
    cd /mnt/user/appdata/giftmas-src && cp .env.example .env && nano .env
    ```
    Set `ADMIN_PASSWORD` to something long. `SESSION_SECRET` can stay empty; one is generated and stored in the data folder.
-4. **Start it:**
+4. **Log in to GitHub's image registry** (once). The image is private like the repo. Create a classic token at GitHub → Settings → Developer settings → Personal access tokens with only the `read:packages` scope, then:
    ```bash
-   docker compose up -d --build
+   docker login ghcr.io -u orifer
+   ```
+   Paste the token as the password. Docker remembers it.
+5. **Start it:**
+   ```bash
+   docker compose up -d
    ```
    The app is now on `http://<unraid-ip>:3000`. If Compose isn't installed, add the "Docker Compose Manager" plugin from Community Applications, or use the `docker run` command below.
-5. **Expose it with Cloudflare Tunnel.** In Cloudflare Zero Trust → Networks → Tunnels → your tunnel → *Public Hostname*, add for example `regalos.yourdomain.com` → `HTTP` → `<unraid-ip>:3000`. If `cloudflared` runs as a container on the same Docker network, you can use `http://giftmas:3000` instead.
-6. Open `https://regalos.yourdomain.com/admin`, log in with `ADMIN_PASSWORD` and add the family. Each new member's password is shown **once**. Use "Copiar todas" to copy the list and send each person their own password privately.
+6. **Expose it with Cloudflare Tunnel.** In Cloudflare Zero Trust → Networks → Tunnels → your tunnel → *Public Hostname*, add for example `regalos.yourdomain.com` → `HTTP` → `<unraid-ip>:3000`. If `cloudflared` runs as a container on the same Docker network, you can use `http://giftmas:3000` instead.
+7. Open `https://regalos.yourdomain.com/admin`, log in with `ADMIN_PASSWORD` and add the family. Each new member's password is shown **once**. Use "Copiar todas" to copy the list and send each person their own password privately.
 
 Without Compose:
 ```bash
-docker build -t giftmas /mnt/user/appdata/giftmas-src
-```
-```bash
-docker run -d --name giftmas --restart unless-stopped --user 99:100 -p 3000:3000 --env-file /mnt/user/appdata/giftmas-src/.env -v /mnt/user/appdata/giftmas:/data giftmas
+docker run -d --name giftmas --restart unless-stopped --user 99:100 -p 3000:3000 --env-file /mnt/user/appdata/giftmas-src/.env -v /mnt/user/appdata/giftmas:/data ghcr.io/orifer/giftmas:latest
 ```
 
-**Updating:**
+### Automatic updates
+
+Every merge to `main` runs the tests and, if they pass, GitHub Actions publishes a new image to `ghcr.io/orifer/giftmas` (tagged `latest` and with the commit SHA). The server pulls it by itself, so nothing on your network has to be reachable from GitHub.
+
+1. Install the **User Scripts** plugin from Community Applications.
+2. Add a new script named `giftmas-update` with this content:
+   ```bash
+   #!/bin/bash
+   /mnt/user/appdata/giftmas-src/scripts/update.sh
+   ```
+3. Set its schedule to **Custom** with `*/10 * * * *` (every 10 minutes).
+
+A merged PR is then live within about 10–15 minutes. The script only restarts the container when the image actually changed, and it logs each update.
+
+**Roll back:** put `GIFTMAS_TAG=<commit sha>` in `.env` (SHAs are on the repo's commit list), then run `docker compose up -d`. Remove the line to follow `latest` again.
+
+**Update right now:**
 ```bash
-cd /mnt/user/appdata/giftmas-src && git pull && docker compose up -d --build
+/mnt/user/appdata/giftmas-src/scripts/update.sh
 ```
 
 **Health check:** `GET /healthz` (used by the Docker `HEALTHCHECK`). The container shuts down cleanly on `docker stop`.
