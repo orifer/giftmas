@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>giftmas</Name>
+  <Repository>ghcr.io/orifer/giftmas:latest</Repository>
+  <Registry>https://github.com/orifer/giftmas/pkgs/container/giftmas</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/orifer/giftmas/issues</Support>
+  <Project>https://github.com/orifer/giftmas</Project>
+  <Overview>Festive family gift coordinator: wishlists, secret gift ideas and claims that the recipient never sees. Spanish UI, mobile first.</Overview>
+  <Category>Productivity: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:3000]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/orifer/giftmas/main/deploy/unraid/giftmas.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/orifer/giftmas/main/public/icons/icon-512.png</Icon>
+  <ExtraParams/>
+  <Config Name="Web port" Target="3000" Default="3000" Mode="tcp" Description="Port for the web interface." Type="Port" Display="always" Required="true" Mask="false">3000</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/giftmas" Mode="rw" Description="Database and photos. Must be a host folder, or data is lost on update." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/giftmas</Config>
+  <Config Name="Admin password" Target="ADMIN_PASSWORD" Default="" Mode="" Description="Password for /admin (at least 8 characters)." Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Time zone" Target="APP_TIMEZONE" Default="Europe/Madrid" Mode="" Description="IANA time zone for the countdown and the season's closing day." Type="Variable" Display="always" Required="false" Mask="false">Europe/Madrid</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User that owns the data folder." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group that owns the data folder." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+</Container>

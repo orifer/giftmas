@@ -1,9 +1,9 @@
 #!/bin/bash
-# Pull the newest Giftmas image and restart the container only if it changed.
-# Run it every few minutes from Unraid's "User Scripts" plugin (custom schedule: */10 * * * *).
+# For docker compose installs: pull the newest Giftmas image and restart only if it changed.
+# Schedule it with cron, e.g. every 10 minutes:  */10 * * * * /path/to/giftmas/scripts/update.sh
 set -euo pipefail
 
-APP_DIR="${APP_DIR:-/mnt/user/appdata/giftmas-src}"
+APP_DIR="${APP_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$APP_DIR"
 
 # Keep docker-compose.yml and this script up to date too (quiet if nothing changed).
