@@ -51,6 +51,10 @@
   .mrow .fields { width: 100%; }
 }
 
+.panel.storage-warning { background: #ffe1e5; border: 3px solid var(--berry); color: #5a1020; }
+.panel.storage-warning h2 { color: var(--berry-dark); font-size: 1.5rem; }
+.panel.storage-warning .help { color: #5a1020; margin: 0 0 8px; }
+.panel.storage-warning code { background: rgba(255, 255, 255, .7); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 .season-note { margin: 0; color: var(--snow-dim); font-weight: 700; }
 .season-note b { color: var(--snow); }
 .panel.season { background: linear-gradient(135deg, #fff3d1, var(--paper)); border: 3px dashed var(--gold-deep); }

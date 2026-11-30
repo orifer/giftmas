@@ -5,6 +5,8 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
+const { storageStatus } = createRequire(import.meta.url)('../server/storage.js');
 
 const PORT = 3900 + Math.floor(Math.random() * 90);
 const B = `http://127.0.0.1:${PORT}`;
@@ -98,4 +100,15 @@ test('privacy and claiming rules', async () => {
   assert.equal(reopened.closed, false);
   assert.ok(reopened.eventDate > '2025-12-25', 'season moved to next year');
   assert.equal((await P('/api/family')).status, 200, 'open again after reopening');
+});
+
+test('storage detection flags data that would be lost', () => {
+  const line = root => `1000 900 8:1 ${root} /data rw,relatime - xfs /dev/sda1 rw`;
+  const base = '900 1 0:50 / / rw - overlay overlay rw';
+  const check = mounts => storageStatus('/data', { docker: true, mountinfo: [base, ...mounts].join('\n') });
+  assert.equal(check([line(`/docker/volumes/${'a'.repeat(64)}/_data`)]).persistent, false, 'anonymous volume');
+  assert.equal(check([]).persistent, false, 'no mount at all');
+  assert.equal(check([line('/docker/volumes/giftmas-data/_data')]).kind, 'named-volume');
+  assert.equal(check([line('/srv/giftmas')]).kind, 'bind-mount');
+  assert.equal(storageStatus('/tmp/x', { docker: false }).persistent, true, 'outside Docker');
 });

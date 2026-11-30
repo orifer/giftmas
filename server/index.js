@@ -3,7 +3,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const express = require('express');
-const { db, UPLOAD_DIR, getSetting, setSetting } = require('./db');
+const { db, DATA_DIR, UPLOAD_DIR, getSetting, setSetting } = require('./db');
+const { storageStatus } = require('./storage');
 const auth = require('./auth');
 const { linkPreview, downloadImage } = require('./preview');
 
@@ -532,6 +533,8 @@ admin.post('/season/reopen', (_req, res) => {
   res.json(eventInfo());
 });
 
+admin.get('/storage', (_req, res) => res.json(storageStatus(DATA_DIR)));
+
 admin.get('/stats', (_req, res) => {
   const s = db.prepare(`SELECT COUNT(*) AS total,
       SUM(CASE WHEN claimed_by IS NOT NULL THEN 1 ELSE 0 END) AS claimed,
@@ -577,7 +580,14 @@ app.use((err, _req, res, _next) => {
   bad(res, 'Algo ha fallado en el servidor.', 500);
 });
 
-const server = app.listen(PORT, () => console.log(`🎄 Giftmas listening on http://localhost:${PORT}`));
+const server = app.listen(PORT, () => {
+  console.log(`🎄 Giftmas listening on http://localhost:${PORT}`);
+  const storage = storageStatus(DATA_DIR);
+  if (!storage.persistent) {
+    console.warn(`⚠️  ${storage.dataDir} is not on a persistent volume (${storage.kind}). All data will be lost when the container is re-created.`);
+    console.warn('   Mount a host folder or a named volume at /data, e.g. -v /path/on/host:/data');
+  }
+});
 
 // `docker stop` sends SIGTERM: finish in-flight requests and close the database cleanly.
 function shutdown(signal) {

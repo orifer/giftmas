@@ -74,9 +74,9 @@ function renderLogin() {
 
 // ---------- panel ----------
 async function renderPanel() {
-  let members, settings, stats;
+  let members, settings, stats, storage;
   try {
-    [members, settings, stats] = await Promise.all([api('/api/admin/members'), api('/api/settings'), api('/api/admin/stats')]);
+    [members, settings, stats, storage] = await Promise.all([api('/api/admin/members'), api('/api/settings'), api('/api/admin/stats'), api('/api/admin/storage')]);
   } catch (e) { return toast(e.message, true); }
 
   const screen = html(`<section class="screen">
@@ -84,6 +84,11 @@ async function renderPanel() {
       <h1 class="title" style="font-size:clamp(1.9rem,7vw,2.8rem);text-align:left">Taller de Santa</h1>
       <div class="row" style="flex:none;gap:8px"><a class="pill-btn" href="/" style="text-decoration:none">🎄 Ver web</a><button class="pill-btn" data-a="logout">🚪</button></div>
     </header>
+    ${storage.persistent ? '' : `<div class="panel storage-warning" role="alert">
+      <h2>⚠️ Los datos no se están guardando de forma permanente</h2>
+      <p class="help">La carpeta <code>${esc(storage.dataDir)}</code> no está conectada a una carpeta del servidor. Si actualizas o vuelves a crear el contenedor, <b>se perderán la familia, las fotos y los regalos</b>.</p>
+      <p class="help">Solución: monta una carpeta del servidor en <code>/data</code> (por ejemplo <code>-v /ruta/en/el/servidor:/data</code>) y vuelve a crear el contenedor. Antes, copia lo que haya ahora en el volumen actual para no perderlo.</p>
+    </div>`}
     ${settings.closed ? `<div class="panel season closed">
       <h2>🎁 El taller está cerrado</h2>
       <p class="help">Desde el ${esc(fmtDate(settings.closeDate))}, la familia ve el regalo gigante y no puede cambiar nada. Las listas siguen guardadas.</p>
