@@ -1,7 +1,9 @@
 services:
   giftmas:
-    build: .
-    image: giftmas:latest
+    # Built and published by GitHub Actions after every merge to main.
+    # Pin a specific version with GIFTMAS_TAG=<commit sha> in .env to roll back.
+    image: ghcr.io/orifer/giftmas:${GIFTMAS_TAG:-latest}
+    # To build on the server instead, comment out the line above and use: build: .
     container_name: giftmas
     restart: unless-stopped
     # Unraid default "nobody:users" so files in appdata stay manageable
