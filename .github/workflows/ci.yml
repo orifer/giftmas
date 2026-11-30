@@ -16,6 +16,15 @@ jobs:
       - name: Syntax check front end
         run: for f in public/js/*.js; do node --check "$f"; done
       - run: npm test
+      - name: Docker image builds and starts
+        run: |
+          docker build -t giftmas:ci .
+          mkdir -p "$RUNNER_TEMP/data"
+          docker run -d --name giftmas-ci -e ADMIN_PASSWORD=ci-admin-password -v "$RUNNER_TEMP/data:/data" -p 3000:3000 giftmas:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/healthz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:3000/healthz
+          test -f "$RUNNER_TEMP/data/giftmas.db"
+          docker logs giftmas-ci
 
   # After tests pass on main, publish the Docker image to GitHub Container Registry.
   # The server picks it up with scripts/update.sh (see README → Automatic updates).

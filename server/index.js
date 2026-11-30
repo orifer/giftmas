@@ -9,7 +9,9 @@ const auth = require('./auth');
 const { linkPreview, downloadImage } = require('./preview');
 
 const PORT = Number(process.env.PORT || 3000);
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+// The example values from .env.example never count as a real password.
+const PLACEHOLDERS = ['change-me-to-something-long', 'cambia-esto-por-algo-largo'];
+const ADMIN_PASSWORD = PLACEHOLDERS.includes(process.env.ADMIN_PASSWORD) ? '' : (process.env.ADMIN_PASSWORD || '');
 if (ADMIN_PASSWORD.length < 8) {
   console.warn('⚠️  ADMIN_PASSWORD is missing or shorter than 8 characters. The admin panel is disabled until you set it.');
 }
