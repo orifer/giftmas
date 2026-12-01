@@ -175,3 +175,7 @@ tests/          end-to-end API tests
 ## Contributing
 
 Issues and pull requests are welcome. Please keep the interface copy in Spanish and the code, comments and docs in English. Never weaken the privacy rules: a recipient must not receive claim information or secret ideas.
+
+## License
+
+[MIT](LICENSE)
